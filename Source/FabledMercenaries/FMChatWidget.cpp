@@ -6,6 +6,7 @@
 #include "Engine/GameInstance.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
+#include "FabledMercenariesPlayerController.h"
 
 namespace
 {
@@ -268,8 +269,13 @@ void UFMChatWidget::EndTyping(bool bSubmit)
 		if (bSubmit && !Line.IsEmpty()) C->Submit(Line);
 	}
 
-	// 포커스를 게임으로 돌려준다 — 안 돌리면 WASD가 계속 먹히지 않는다
-	if (APlayerController* PC = GetOwningPlayer())
+	// 입력 모드를 '원래 상태'로 돌려준다 — 안 돌리면 WASD가 계속 먹히지 않는다.
+	// 대화창 같은 모달 UI가 떠 있으면 컨트롤러가 그 UI Only로 되돌린다(무조건 Game+UI로 덮으면 모달을 뺏는다)
+	if (AFabledMercenariesPlayerController* FMPC = Cast<AFabledMercenariesPlayerController>(GetOwningPlayer()))
+	{
+		FMPC->ApplyBaseInputMode();
+	}
+	else if (APlayerController* PC = GetOwningPlayer())
 	{
 		FInputModeGameAndUI Mode;
 		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);

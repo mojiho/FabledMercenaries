@@ -23,7 +23,7 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
 
 ## 0.5 ✅ UE 클라이언트 현황 (2026-11-26 기준, 코드에서 확인)
 
-> 위치: `D:\MMO\Client` (한글 경로가 UE 빌드를 깨서 **`D:\MMO`로 이전**). 빌드는 **VS "빌드" 금지**(MSB4018) → **`Build.bat`(UBT)** 또는 Rider.
+> 위치: **`C:\Dev\FabledMercenaries`** (2026-11-28 확인. 예전 `D:\MMO\Client` — 한글 경로가 UE 빌드를 깨서 옮겼던 것. 이 PC엔 D: 드라이브와 Server/SimTesst 사본이 없다). 빌드는 **VS "빌드" 금지**(MSB4018) → **`Build.bat`(UBT)** 또는 Rider.
 
 ### 핵심 아키텍처
 
@@ -159,6 +159,13 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
 Sim은 선딜→발사→후딜→사망까지 다 돌고 있는데 **화면이 그걸 안 보여 준다.**
 
 - **`ABP_Unit` 애님 전이** — `Move → Cast` 미구현. 시전이 모션으로 안 나온다. ← **우선순위 1**
+  2026-11-28 MCP·화면으로 실측한 Locomotion 전이 지도(`EUnitAnim`: Idle0 Move1 Attack2 Cast3 … Dead7):
+  Idle→Move(==1) · Move→Idle(≠Move) · Idle/Move→Attack(==2) · Attack→Idle(≠2) · Idle/Move/Attack→Dead(==7) · **Idle→Cast(==3)** · Cast→Idle(≠3).
+  - **Cast는 Idle하고만 연결**돼 있다. `Move→Cast`, `Attack→Cast`가 없다 → 이동·공격 중 스킬은 `Move→Idle→Cast`로 크로스페이드 2회.
+    (UE 상태머신은 기본으로 한 프레임에 여러 전이를 타므로 Cast 자체는 도달할 가능성이 높다 — "아예 안 보인다"의 원인이 이것뿐인지는 ⚠️ 미확인.)
+  - Cast 스테이트 = `MM_ChargedAttack` 시퀀스. Sim의 스킬은 제자리 시전(접근 이동 없음).
+  - **할 일**: 에디터에서 Move→Cast, Attack→Cast 화살표 추가 → 규칙 `CurrentAnim == Cast` → 두 전이의 PriorityOrder를 Move→Idle/Attack→Idle보다 **낮게**(먼저 평가). 
+    MCP는 상태머신 그래프에 전이를 못 만든다(`find_node_types`가 "Cannot cast AnimGraphNode_StateMachine to Blueprint"). 화살표만 손으로 그으면 규칙·우선순위는 MCP로 채울 수 있다(전이 그래프 안은 일반 그래프).
   (`Cast → Dead`는 **이제 필요 없다** — 사망이 그래프를 우회하므로. 그래프의 `Dead` 상태도 사실상 사문이다.)
 - **`HitMontage` / `SkillMontages`가 비어 있다** — 크리 피격 반응과 스킬 시전 모션이 아무것도 안 나온다. 동작 에셋이 필요한 일.
   ⚠️ 붙일 때 §5 "애님 슬롯" 함정을 먼저 읽을 것 — 전신 동작이면 몬타주로는 안 된다.
@@ -207,7 +214,7 @@ Sim은 선딜→발사→후딜→사망까지 다 돌고 있는데 **화면이 
 **빌드**
 - **`/utf-8` 프로젝트 전역 필수** — 한글 주석 cp949 오독 → ODR 크래시(한 세션 날림). 서버/클라 vcxproj 모든 구성 `AdditionalOptions`.
 - 빌드 명령:
-  `& "…UE_5.8\…\Build.bat" --% FabledMercenariesEditor Win64 Development -Project="D:\MMO\Client\FabledMercenaries.uproject" -WaitMutex`
+  `& "C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\Build.bat" --% FabledMercenariesEditor Win64 Development -Project="C:\Dev\FabledMercenaries\FabledMercenaries.uproject" -WaitMutex`
 - **헤더(UFUNCTION/멤버/시그니처/신규 UPROPERTY) 변경 → 에디터 닫고 풀 리빌드.** 본체(.cpp)만이면 Live Coding OK.
 - **🔴 Live Coding ↔ 풀 빌드 교착** (2026-11-25에 한 시간 날림)
   - 증상: `Ctrl+Alt+F11`은 "**no code changes detected**", 풀 빌드는 "**Unable to build while Live Coding is active**". 양쪽이 서로를 막고 에디터는 옛 DLL을 계속 쓴다.
@@ -219,10 +226,21 @@ Sim은 선딜→발사→후딜→사망까지 다 돌고 있는데 **화면이 
 
 **애님 슬롯 / 동작 에셋** (2026-11-26, 사망 연출 붙이다 두 번 헛짚음)
 - **🔴 `ABP_Unit`의 `DefaultSlot`은 상체 전용이다** (Layered Blend Per Bone).
+  ❌ **2026-11-28 MCP 실측 결과 이 진단은 틀렸다 — `DefaultSlot`은 전신 슬롯이다.**
+  - AnimGraph = `Locomotion → Slot 'DefaultSlot' → 출력포즈` 3노드뿐. Layered Blend Per Bone 없음. Slot 노드에 본 필터 설정 없음.
+  - `BP_Unit` Mesh의 AnimClass = `ABP_Unit_C`(코드에서 런타임 교체 없음), ABP 부모 = `AnimInstance`, `SKM_Manny_Simple`의 PostProcessAnimBlueprint = None.
+  - `ABP_Unit.uasset`은 2026-09-08 이후 변경 없음 → 11-26에 이 문장을 쓸 때도 그래프는 이미 이랬다.
+  - 그때 본 "다리는 선 채로 허리만 꺾임"은 **동작 자체의 끝 자세**로 설명된다(아래 `MM_Death_*` 항목 — SingleNode로 틀어도 골반 ~88).
+  - 따라서 전신 몬타주는 `DefaultSlot`으로 틀어도 될 것이다. ⚠️ **런타임 미확인**(MCP에 몬타주 재생+본 측정 수단이 없음) — 실제로 전신 몬타주를 붙일 때 본 Z로 한 번 확인할 것.
+  - `FMUnit.cpp:311` 주석("DefaultSlot을 상체에만 블렌드")도 같은 오진이다. 사망 연출의 SingleNode 우회 자체는 동작하므로 그대로 둬도 무방.
   슬롯 몬타주(`PlaySlotAnimationAsDynamicMontage`)로 **전신 동작을 재생하면 다리는 선 채로 상체만 움직인다.**
   공격 동작은 원래 상체 위주라 멀쩡해 보여서 이 제약이 오래 숨어 있었다. `JumpAnim`/`FallAnim`/`WeaponAttackAnims`가 전부 이 슬롯을 쓴다.
   - **전신 동작이 필요하면**: 그래프를 통째로 우회한다 — `Mesh->SetAnimationMode(EAnimationMode::AnimationSingleNode)` + `Mesh->PlayAnimation(Anim, false)`. 루프를 끄면 마지막 프레임에서 선다. 되돌리기는 `SetAnimationMode(AnimationBlueprint)`.
-  - 정석은 그래프에 전신 슬롯을 하나 추가하는 것. 그건 에디터에서 애님 그래프를 열어야 한다(MCP로는 못 읽고 못 고친다 — `read_graph_dsl`이 애님 그래프엔 빈 값을 준다).
+  - 정석은 그래프에 전신 슬롯을 하나 추가하는 것. 그건 에디터에서 애님 그래프를 열어야 한다.
+  **MCP로 애님 그래프 읽기**(2026-11-28 확인): `read_graph_dsl`은 애님 BP에서 빈 값을 준다(EventGraph 포함). 대신
+  `list_graphs`(전 그래프 경로) → `find_nodes(graph, title="")` → `get_node_infos(nodes)`로 노드·핀·연결·값까지 읽힌다.
+  스테이트/전이 노드 자체(`AnimStateNode`)는 `get_node_infos`가 에러 → 그 **안쪽 그래프**(`...AnimStateNode_4.Cast`, `...TransitionNode_0.Transition`)를 읽는다.
+  쓰기(`create_node`/`connect_pins`)는 아직 안 해 봤다.
 - **🔴 `MM_Death_*` 3종은 "선 채로 허리만 꺾인" 자세로 끝난다.** 래그돌로 넘길 전제로 만든 짧은 리액션(0.93~1.13초)이라 **애니메이션만으로는 시체가 눕지 않는다.** 그래서 `bRagdollOnDeath`가 기본 켜짐이다. 끝까지 눕는 동작을 구하면 끄면 된다.
 - **자세는 추측하지 말고 숫자로 확인할 것** — `Mesh->GetBoneTransform(FName("pelvis"/"head"/"foot_l"), RTS_Component)`의 Z를 찍는다.
   서 있음 = 골반 ~95 / 머리 ~165 / 발 ~0. 누움 = 셋 다 20 아래. **상체만 꺾임 = 골반 ~88 / 머리 ~85 / 발 ~11**(실측값).

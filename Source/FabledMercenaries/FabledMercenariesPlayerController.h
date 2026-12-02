@@ -12,6 +12,7 @@ class UNiagaraSystem;
 class UInputMappingContext;
 class UInputAction;
 class UPathFollowingComponent;
+class UWidget;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
 
@@ -160,6 +161,23 @@ public:
 	UFUNCTION(BlueprintPure, Category = "UI")
 	bool IsChatTyping() const;
 
+	// ---------- 입력 모드 ----------
+	// 입력 모드의 주인은 컨트롤러다. UE는 '지금 입력 모드'를 조회하는 API가 없어서,
+	// 각 위젯이 닫힐 때 제멋대로 모드를 걸면 앞서 열린 UI의 모드를 덮어쓴다
+	// (채팅창이 닫히며 대화창의 UI Only를 Game+UI로 뺏던 버그). 위젯은 닫을 때 ApplyBaseInputMode만 부른다.
+
+	/** 모달 UI(대화창 등)를 띄운 상태로 전환 — UI Only + 그 위젯에 포커스. ClearModalUI 전까지 기본 모드가 된다 */
+	UFUNCTION(BlueprintCallable, Category = "UI|Input")
+	void SetModalUI(UWidget* FocusWidget);
+
+	/** 모달 UI 해제 — 게임 조작(Game+UI)으로 돌아간다 */
+	UFUNCTION(BlueprintCallable, Category = "UI|Input")
+	void ClearModalUI();
+
+	/** 지금 상태의 기본 입력 모드를 다시 건다. 모달이 떠 있으면 UI Only, 아니면 Game+UI */
+	UFUNCTION(BlueprintCallable, Category = "UI|Input")
+	void ApplyBaseInputMode();
+
 protected:
 
 	virtual void BeginPlay() override;
@@ -227,6 +245,9 @@ protected:
 	
 	/** 지금 화면에 넣으려는 턴 유닛들. 연출 중 위치를 다시 읽기 위해 들고 있는다 */
 	TArray<uint64> CamFocusUnits;
+
+	/** 떠 있는 모달 UI. 약참조 — 위젯이 사라지면 자동으로 '모달 없음'이 된다 */
+	TWeakObjectPtr<class UWidget> ModalWidget;
 };
 
 

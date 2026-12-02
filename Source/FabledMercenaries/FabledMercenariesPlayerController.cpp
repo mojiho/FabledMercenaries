@@ -25,6 +25,7 @@
 #include "FMDamagePopupWidget.h"
 #include "FMSpeechBubbleWidget.h"
 #include "Engine/GameInstance.h"
+#include "Components/Widget.h"
 
 AFabledMercenariesPlayerController::AFabledMercenariesPlayerController()
 {
@@ -75,6 +76,42 @@ bool AFabledMercenariesPlayerController::IsChatTyping() const
 	const UGameInstance* GI = GetGameInstance();
 	const UFMChatSubsystem* C = GI ? GI->GetSubsystem<UFMChatSubsystem>() : nullptr;
 	return C && C->IsTyping();
+}
+
+void AFabledMercenariesPlayerController::SetModalUI(UWidget* FocusWidget)
+{
+	ModalWidget = FocusWidget;
+	ApplyBaseInputMode();
+}
+
+void AFabledMercenariesPlayerController::ClearModalUI()
+{
+	ModalWidget.Reset();
+	ApplyBaseInputMode();
+}
+
+void AFabledMercenariesPlayerController::ApplyBaseInputMode()
+{
+	// 숨겨지거나 화면에서 내려간 모달은 없는 것으로 본다 — 닫으면서 ClearModalUI를 빼먹어도
+	// 입력이 UI Only에 영영 갇히지 않게
+	UWidget* Modal = ModalWidget.Get();
+	if (Modal && Modal->IsVisible())
+	{
+		FInputModeUIOnly Mode;
+		Mode.SetWidgetToFocus(Modal->TakeWidget());
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		SetInputMode(Mode);
+	}
+	else
+	{
+		ModalWidget.Reset();
+
+		FInputModeGameAndUI Mode;
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		Mode.SetHideCursorDuringCapture(false);
+		SetInputMode(Mode);
+	}
+	bShowMouseCursor = true;
 }
 
 void AFabledMercenariesPlayerController::OnChatToggle()
