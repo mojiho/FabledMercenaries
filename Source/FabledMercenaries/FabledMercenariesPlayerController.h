@@ -166,7 +166,11 @@ public:
 	// 각 위젯이 닫힐 때 제멋대로 모드를 걸면 앞서 열린 UI의 모드를 덮어쓴다
 	// (채팅창이 닫히며 대화창의 UI Only를 Game+UI로 뺏던 버그). 위젯은 닫을 때 ApplyBaseInputMode만 부른다.
 
-	/** 모달 UI(대화창 등)를 띄운 상태로 전환 — UI Only + 그 위젯에 포커스. ClearModalUI 전까지 기본 모드가 된다 */
+	/**
+	 * 모달 UI(대화창 등)를 띄운 상태로 전환 — UI Only + 그 위젯에 포커스. ClearModalUI 전까지 기본 모드가 된다.
+	 * 위젯이 화면에 붙은 뒤(AddToViewport 뒤)에 부르는 게 맞다. 먼저 불러도 등록은 남지만,
+	 * 붙기 전까지는 모달이 없는 것으로 보여 Game+UI로 간다.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "UI|Input")
 	void SetModalUI(UWidget* FocusWidget);
 
@@ -174,9 +178,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UI|Input")
 	void ClearModalUI();
 
-	/** 지금 상태의 기본 입력 모드를 다시 건다. 모달이 떠 있으면 UI Only, 아니면 Game+UI */
+	/** 등록된 모달이 지금 실제로 화면에 붙어 있나 (visibility + 슬레이트 부모) */
+	UFUNCTION(BlueprintPure, Category = "UI|Input")
+	bool IsModalOnScreen() const;
+
+	/**
+	 * 지금 상태의 기본 입력 모드를 다시 건다. 모달이 떠 있으면 UI Only, 아니면 Game+UI.
+	 *
+	 * FocusWidget을 주면 키보드 포커스만 그쪽으로 돌린다 — **모드 판정은 그대로다.**
+	 * 채팅창이 이걸 쓴다. 채팅은 슬레이트 입력 프리프로세서로 Enter를 잡으므로 UI Only 중에도 열리는데,
+	 * 열면서 Game+UI를 직접 걸면 모달이 떠 있는 채로 게임 조작이 되살아난다(대화창이 뚫린다).
+	 */
 	UFUNCTION(BlueprintCallable, Category = "UI|Input")
-	void ApplyBaseInputMode();
+	void ApplyBaseInputMode(UWidget* FocusWidget = nullptr);
 
 protected:
 

@@ -1,6 +1,6 @@
 # Fabled Mercenaries — 진행 현황 & 다음 할 일 (STATUS)
 
-> 단일 "지금 어디까지 했고 다음에 뭐 할지" 참조. 최종 갱신: **2026-11-26**.
+> 단일 "지금 어디까지 했고 다음에 뭐 할지" 참조. 최종 갱신: **2026-12-04**.
 > 관련 문서: 전투/클래스 설계 `combat_class_design.md`, P0 프로토타입 설계 `prototype_phase_p0_design.md`, 서버 설계 `server_technical_design_v2.md`, **아트 파이프라인 `art_pipeline.md`**.
 >
 > 제약 메모: 1인 **프로그래머** — 코드/개발 시간 충분, **병목은 아트(특히 3D 모델링)**. 전략은 `art_pipeline.md` 참조(베이스 에셋+Mixamo+툰 셰이더+모듈러로 우회).
@@ -16,14 +16,22 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
 엔진 비의존 전투 Sim 코어 + UE 와이어링 + **장애물 내비게이션(A*)** + **턴테이블 전투** +
 인카운터 연출 + 월드맵/탐험맵 전환 + 인벤토리·장비·캐릭터창 + 채팅·말풍선·데미지 팝업까지 동작.
 
-**지금 작업 중**: 전투 연출 · NPC 대화.
-**최근에 끝낸 것**: 사망 연출(래그돌 — 플레이 확인 완료) · 턴 카메라 연출(구현 완료, 플레이 확인 대기).
+**지금 작업 중**: NPC 대화(C++ 끝 — `BP_Npc` 만들어 배치하는 에디터 작업만 남음) · 전투 연출.
+**일부러 안 하는 것**: 적 전용 Brain(§4) — 설계한 전투 규칙이 다듬어졌다고 판단될 때부터 만든다(사용자 결정 12-04).
+**최근에 끝낸 것**: 접촉 교전 규칙 §7(12-04, 전사·탱커 밀치기/반격 + 암살자 회피 후 대기·백스탭 + **기습 대응**(정면 즉시 / 후면은 한 대 맞고) + **제자리 자동 반격** — Sim 테스트 46개 통과 · 기습·제자리는 플레이 확인 완료, 나머지는 ⚠️ 대기) ·
+점프 공중 조종 제거(턱 넘기는 유지) + 점프/낙하 동작 전환 수정(12-03, 플레이 확인 완료) ·
+입력 모드 소유권 정리(12-02~03, ⚠️ 모달 경로 미검증) · 사망 연출(래그돌 — 플레이 확인 완료) · 턴 카메라 연출(구현 완료, 플레이 확인 대기).
 
 ---
 
 ## 0.5 ✅ UE 클라이언트 현황 (2026-11-26 기준, 코드에서 확인)
 
-> 위치: **`C:\Dev\FabledMercenaries`** (2026-11-28 확인. 예전 `D:\MMO\Client` — 한글 경로가 UE 빌드를 깨서 옮겼던 것. 이 PC엔 D: 드라이브와 Server/SimTesst 사본이 없다). 빌드는 **VS "빌드" 금지**(MSB4018) → **`Build.bat`(UBT)** 또는 Rider.
+> ⚠️ **체크아웃이 PC마다 다르다.** 경로를 문서에서 베끼지 말고 **지금 작업 중인 폴더를 쓸 것.**
+> - 작업 PC A: `D:\MMO\Client` — 여기엔 `MMO/Server`, `MMO/SimTesst` 사본이 같이 있다(§2 동기화 표는 이 PC 기준).
+> - 작업 PC B: `C:\Dev\FabledMercenaries` (2026-11-28 확인) — D: 드라이브가 없고 Server/SimTesst 사본도 없다.
+> - 둘 다 한글 경로를 피한 자리다(한글 경로가 UE 빌드를 깬다).
+>
+> 빌드는 **VS "빌드" 금지**(MSB4018) → **`Build.bat`(UBT)** 또는 Rider.
 
 ### 핵심 아키텍처
 
@@ -35,7 +43,8 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
 | **`AFM_CommanderAvatar`** | 탐험 아바타(지휘관). 전투 밖 상시 존재. |
 | **`AFMUnit`** (`BP_Unit`) | 유닛 표시 액터. `UpdateFromSim(위치, 방향, 애님상태, dt)` 한 통로로만 갱신. 명령 가능 외곽선(`SetCommandReady`). |
 | **`UFMGameInstance`** | 전투 밖 데이터(용병 로스터·인벤토리·장비) 소유 — 레벨을 넘어가도 살아남게. |
-| **`UFMChatSubsystem`** | 채팅/로그 버스. 전투 줄기·시스템 줄기 분리. 채팅창·말풍선이 구독. |
+| **`UFMChatSubsystem`** | 채팅/로그 버스. 전투 줄기·시스템 줄기 분리. 채팅창·말풍선이 구독. + **말하는 주체 등록부**(이름 → 액터, 말풍선이 머리 위를 찾는 길). |
+| **`AFMNpc`** (`FMNpc.*`) | 레벨에 놓는 대화 상대. Sim 밖 — 싸우지 않고 말풍선·채팅에만 등장. 다가가면 인사, 클릭하면 다음 대사. |
 
 ### 완료된 시스템
 
@@ -45,7 +54,24 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
 - **예약 이동**: Ctrl+클릭으로 경유지 누적 → Ctrl 없이 실행.
 - **드래그 도착방향**: 이동 확정 클릭을 누른 채 드래그 → 도착 시 그 방향을 봄. (예약은 마지막 도착지만)
 - **카메라**: 휠=줌, 우클릭 드래그=궤도, WASD=패닝, Q/E=회전. 월드맵 드래그 이동(누르고 있으면 목적지 추적).
-- **점프**: 탐험 아바타만. 턱 높이(`MaxStepUpHeight`) 넘는 곳은 걸어 못 오름 → 점프. 버퍼 입력 있음.
+- **점프**: 탐험 아바타만(우클릭). 턱 높이(`MaxStepUpHeight`) 넘는 곳은 걸어 못 오름 → 점프. 버퍼 입력 있음(공중에서 누르면 착지 순간에 나간다).
+  **공중 조종이 없다**(`DriveAvatarInAir`, 2026-12-03) — 체공 중엔 Sim의 이동 계산을 버리고
+  **뛰어오른 순간의 방향·속도로만** 날아간다. ✅ 플레이 확인 완료(12-03, 턱 넘기·낙폭 점프 포함).
+  - 서서 뛰면 제자리에 떴다 내려온다(= "발이 땅에 닿아야 이동"), 달려가다 뛰면 그 방향으로 나아가 **턱을 넘는다.**
+  - 🔴 **속도는 착지할 때까지 줄이지 않는다.** 처음엔 '목적지까지 남은 거리'로 잘랐는데, 턱에서 뛰어내리면
+    체공이 길어 그 거리를 금방 소진하고 **공중에서 뚝 멈춘 뒤 수직으로 떨어졌다**(12-03 플레이에서 잡음).
+    지나쳐 날아가도 Sim이 지나가는 길에 이동 명령을 완료 처리하므로 착지 후 되돌아오지 않는다.
+  - 같은 이유로 애님도 둘로 갈린다: 점프 동작은 체공 시간(`JumpAnimEnd`)에 맞춰져 있으므로,
+    턱에서 뛰어내려 그보다 오래 떠 있으면 **낙하 루프로 넘긴다** — 안 넘기면 공중에서 대기/달리기 자세가 된다.
+  - 체공 중 클릭은 **궤적을 바꾸지 않고 착지 뒤부터** 듣는다. 명령은 지우지 않으므로 착지하면 그 목적지로 이어서 간다.
+  - 방향은 '실제로 움직인 양'이 아니라 **'가려던 방향'**(현재 웨이포인트 쪽)에서 뽑는다 — 턱에 막혀
+    제자리에서 비비는 중에 뛰는 게 바로 턱 넘기 상황인데 그때 실제 이동량은 0이다.
+  - `Tick`에서 **`DriveAvatarInAir` → `BlockAvatarAtLedges`** 순서가 중요하다. 턱 판정이 발 높이(`GetFootZ`)
+    기준이라, 공중 궤적을 먼저 깔아야 떠오른 높이만큼 높은 턱에 들어갈 수 있다.
+  - 건드리는 건 **점프(`IsJumping`)뿐이고 낙하는 아니다.** 작은 턱에서 걸어 나가는 것까지 멈추면
+    울퉁불퉁한 지형을 달릴 때 한두 프레임씩 끊긴다(`FallAnimDelay`가 있는 이유와 같은 문제).
+  - `moveProgDist`/`moveStuckTimer`는 되돌린다 — 안 하면 제자리 점프의 체공 시간이 '못 나아간 시간'으로
+    쌓여서 점프를 연달아 누르면 Sim이 `STUCK_GIVEUP`으로 이동 명령을 버린다.
 
 **전투**
 - **턴테이블** — `Unit.turnGauge/turnMax/turnRate`, `TurnReady()`. 가득 차면 명령 1회분. **행동 중에도 찬다**(끼어들기가 전투 설계의 핵심). 아바타는 탐험 중 `turnMax=0`(제한 없음).
@@ -83,6 +109,13 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
 **UI 전반**
 `WBP_MenuBar`, `WBP_CharPanel`, `WBP_InvPanel`/`WBP_InvItem`/`WBP_EquipSlot`(드래그 앤 드롭), `WBP_MercCard`, `WBP_Chat`, `WBP_SpeechBubble`, `WBP_Minimap`, `WBP_WorldHUD`.
 
+**입력 모드 소유권**(2026-12-02~03) — **입력 모드의 주인은 컨트롤러다.** UE에 "지금 입력 모드"를 조회하는 API가 없어서, 위젯마다 제 모드를 걸면 먼저 열린 UI의 모드를 덮어쓴다.
+- `SetModalUI(위젯)` / `ClearModalUI()` / `IsModalOnScreen()` / `ApplyBaseInputMode(포커스위젯=null)` — 전부 `AFabledMercenariesPlayerController`.
+- 모달이 화면에 붙어 있으면 `UI Only`, 아니면 `Game+UI`. 위젯은 **모드를 직접 걸지 말고** `ApplyBaseInputMode`만 부른다. 포커스만 옮기고 싶으면 인자로 위젯을 준다.
+- 모달 생존 판정은 `IsVisible()`만으로 부족하다 — `RemoveFromParent()`가 슬레이트 부모만 떼고 visibility는 그대로 두므로, **부모가 붙어 있는지까지** 본다(엔진도 `UWidget::RemoveFromParent()`에서 같은 판정을 쓴다). 안 그러면 `ClearModalUI`를 빼먹었을 때 입력이 영영 갇힌다.
+- 채팅은 슬레이트 **입력 프리프로세서**로 Enter를 잡으므로 `UI Only` 중에도 열린다. 그래서 채팅 여는 쪽도 `ApplyBaseInputMode(InputBox)`를 거친다 — 모달이 떠 있으면 `UI Only`를 유지한 채 포커스만 간다(안 그러면 대화창 위에서 WASD·클릭이 되살아난다).
+- ⚠️ **모달 경로는 아직 실행된 적이 없다.** `SetModalUI`/`ClearModalUI`를 부르는 곳이 없다(대화창이 없어서). 대화 UI를 붙일 때 같이 검증할 것.
+
 **무기 외형** — `DT_WeaponVisuals` + `FindWeaponVisual`로 장비 아이템 → 손에 들 메시.
 
 ### 레벨
@@ -106,11 +139,40 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
 - **클래스/스탯**: 전사·탱커·마법사·궁수·암살자·힐러 — 이속/사거리/원거리/선딜/후딜/공격력/체력/**코스트**/**몸반경**.
 - **방어**: Passive(패링·방패·회피 확률 롤 + 쿨다운) + Active(방어 태세 — 차단율↑·공격 둔화·이동 불가).
 - **후면 크리**: 피격 방향이 `facing` 뒤면 방어 무시 + 크리 2배. idle 유닛은 피격 후 돌아봄.
+- **접촉 교전**(§7, 2026-12-04): `SeparateUnits`의 겹침 해소 위에 클래스별 규칙을 얹었다.
+  - **전사/탱커** — 이동·접근 중이면 밀어내기 질량 ×4(`IsPushingThrough`)로 **진형을 비집고 들어간다.**
+    **방어 태세인 적**과 몸이 닿으면 반격뎀(방어자 공격력×0.5) + 0.5초 스턴 → 현재 명령 해제(`ResolveContacts`).
+  - **암살자** — 접근 중 **노리던 대상이 아닌 적 몸**과 닿으면 **근접 공격이 닿지 않는 거리까지
+    물러난 뒤 명령 취소 + 정지**(`TryAssassinEvade`, 자기 사거리 ×1.15 = 138cm).
+    밀고 들어가지도, 몸을 통과하지도 않는다 — 진형에 막히면 파고들기를 포기한다.
+    거리를 사거리에서 파생시킨 이유는 겹침만 푸는 100cm로는 사거리(120) 안이라 그 자리에서
+    바로 다시 맞붙었기 때문이다. 이제 `GuardBrain`도 다시 달려들지 않는다(실측 재교전 0틱).
+    물러나기는 **몇 프레임에 걸쳐** 민다(`DriveEvadeRetreat`, 이속×1.5 = 10틱에 한 틱 9cm).
+    물러나는 동안은 애니 상태를 '이동'으로 주고, 다 빠지면 막은 놈 쪽으로 돌아선다.
+    ⚠️ 물러나는 중엔 `GuardBrain`이 끼어들지 않는다 — 안 그러면 브레인 명령이 물러나기를 덮어
+    제자리에서 다시 맞붙는다(실측 재교전 78틱). 플레이어 명령은 여전히 물러나기를 끊는다.
+    사거리에 들어와도 **정면이면 등 뒤로 더 돌아간다**(백스탭). 대상 중심 반경 84cm 원을 따라 60°씩
+    도는데, 직선으로 가면 대상의 몸에 막혀 영원히 밀기만 하기 때문이다. 후면 크리가 보편 규칙이라
+    별도 배율은 없다. 대상이 나를 공격 중이면 뒤를 못 잡으므로 정면으로 찌른다(무한 선회 방지).
+  - 원거리는 밀치지도 물러나지도 않는다 — 규칙 밖이다.
+  - **화면 신호**: 받아친 쪽에 **"방패!"**, 물러난 쪽에 **"물러남!"**, 기절한 쪽에 **"기절!"** 팝업 + 전투 로그
+    (`OnContactCounter`/`OnEvade`/`OnStunned`). 평타 로그(`bLogEveryHit`)와 달리 항상 남긴다.
+    "회피!"는 방어 롤(`DefenseKind::Dodge`)이 이미 쓰는 말이라 회피 이탈은 "물러남!"으로 구분했다.
+    `OnStunned`는 돌진 충돌(`CHARGE_STUN`)도 같이 타므로 돌진 스턴도 이제 보인다.
+  - 수치와 근거는 `combat_class_design.md` §7 확정 표. 테스트는 `Sim/Tests/`.
 - **투사체**: 호밍/포물선 + **몸빵(interception)** — 경로상 적 진영 유닛이 맞고 아군은 관통(탱커가 화살 차단).
 - **스킬**: `MakeDefenseStance` / `MakeCharge`(돌진+스턴) / `MakeMagicBolt` / `MakeHeal` / **`MakeMeteor`**(지점 지정 범위 마법, `ApplyAreaDamage`). MP·쿨다운 게이팅.
 - **AI Brain**: `ChaseAttackBrain` / `KiteBrain` / `MageBrain` / `HealerBrain` / `TankBrain`(후방 딜러 앞을 방어 태세로 지킴) / `GuardBrain`(어그로 반경 자동 반격).
+- **기습**(2026-12-04): 서 있는 유닛은 **정면의 적에게만 즉시** 대응하고 **등 뒤의 적은 못 본다** — 한 대 맞아야
+  대응이 시작된다(`Unit::alerted`, `GuardBrain`). 포위됐을 때는 뒤가 더 가까워도 보이는 정면 쪽을 고른다.
+  자동 반격은 **제자리에서만** 한다 — 사거리 안의 적만 고르고(`Command::holdPosition`), 사거리를 벗어나거나
+  사선이 막히면 접근하는 대신 명령을 놓는다. **붙어서 싸우는 건 플레이어 명령으로만** 한다.
+  전투 시작 시 양 진영이 서로를 보고 서게 했다(`StartEncounter`) — 기본 `facing`이 월드 +X라서
+  조우 방향에 따라 한쪽이 등을 보이고 있었고, 이 규칙이 들어오면 그대로 서서 맞게 된다.
 - **지휘관**: 전투형/지휘형(`CommanderType`), `costBudget`/`usedCost` + **코스트 소프트캡 불복종**(`DISOBEY_SLOPE`/`DISOBEY_MAX`, `CommandResult::Disobeyed`).
-- **이벤트 콜백**: `OnCommandComplete` / `OnDamaged` / `OnDefended` / `OnDeath` — UE 쪽 연출·팝업·로그가 여기에 붙는다.
+- **이벤트 콜백**: `OnCommandComplete` / `OnDamaged` / `OnDefended` / `OnDeath` / `OnSkillCast` / `OnAttackFired`
+  / **`OnContactCounter`·`OnEvade`·`OnStunned`**(접촉 교전, 12-04) — UE 쪽 연출·팝업·로그가 여기에 붙는다.
+  ⚠️ `DrainSimEvents`는 표시 액터가 없어도 팝업·로그는 흘린다(액터가 필요한 `Notify*`만 건너뛴다).
   ⚠️ `OnDeath`는 **`uint64 id` 하나만** 넘긴다. 피격 방향을 모르므로 방향별 사망 연출을 고를 수 없다. 하려면 시그니처를 바꿔야 하고, 그러면 서버 사본과 더 벌어진다(§2).
 
 ### ⚙️ 의도적으로 그렇게 둔 값 (버그 아님)
@@ -131,13 +193,15 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
 | 파일 | 상태 | Client에만 있는 것 |
 |---|---|---|
 | **`NavGrid.h` / `NavGrid.cpp`** | **서버에 없음** | **신규 파일 전체** — 장애물 격자 |
-| `CombatSim.h` | 다름 (+80줄) | `SetNavGrid`/`Nav()`, `HasLineOfSight`, `FindVantagePoint`, `BuildPath`/`ResolveStep`/`ChaseStep`/`LastWalkableAlong`, `SeparateUnits`, `TryDefend`, `ApplyAreaDamage`, `OnDamaged`/`OnDefended` 콜백, 상수(`REPATH_INTERVAL`/`PUSH_RATE`/`STUCK_*`/`VANTAGE_*`/`PROJ_HIT_MIN`) |
-| `CombatSim.cpp` | 다름 (+477줄) | 위 전부의 구현 |
-| `Unit.h` | 다름 (+56줄) | `bodyRadius`, `useNavGrid`, 내비 상태(`navPath`/`navIndex`/`repathTimer`), 거점(`vantagePos`/`hasVantage`/`vantageTimer`), 끼임 감지(`moveStuckTimer`/`moveProgDist`), **턴테이블**(`turnGauge`/`turnMax`/`turnRate`/`TurnReady`/`TurnRatio`) |
+| `CombatSim.h` | 다름 (+80줄) | `SetNavGrid`/`Nav()`, `HasLineOfSight`, `FindVantagePoint`, `BuildPath`/`ResolveStep`/`ChaseStep`/`LastWalkableAlong`, `SeparateUnits`, `TryDefend`, `ApplyAreaDamage`, `OnDamaged`/`OnDefended`/**`OnContactCounter`**/**`OnEvade`**/**`OnStunned`** 콜백, 상수(`REPATH_INTERVAL`/`PUSH_RATE`/`STUCK_*`/`VANTAGE_*`/`PROJ_HIT_MIN`) · **접촉 교전**(`ResolveContacts`/`TryShieldCounter`/`IsPushingThrough`/`IsBehindTarget`/`ActiveDefense`, 암살자 회피(`IsAssassinOnApproach`/`TryAssassinEvade`/`CancelAndStop`/`DriveEvadeRetreat`, `EVADE_*`), `AdvanceCommand`/`ReleaseCommand`, `PUSH_THROUGH_MASS`/`CONTACT_*`/`EVADE_CLEARANCE`/`BACKSTAB_APPROACH`/`BACKSTAB_ARC`) · `IsBehindTarget`이 public(Brain이 쓴다) |
+| `CombatSim.cpp` | 다름 (+505줄) | 위 전부의 구현 · **방어 태세 `attackSlow` 적용 수정**(preD/postD를 실제로 쓰게) · 암살자 회피 후 대기 · 백스탭 원호 접근 · `ResolveHit`이 `alerted`를 켠다(기습) |
+| `Unit.h` | 다름 (+56줄) | `bodyRadius`, `useNavGrid`, 내비 상태(`navPath`/`navIndex`/`repathTimer`), 거점(`vantagePos`/`hasVantage`/`vantageTimer`), 끼임 감지(`moveStuckTimer`/`moveProgDist`), **턴테이블**(`turnGauge`/`turnMax`/`turnRate`/`TurnReady`/`TurnRatio`), **`contactCd`**, **`alerted`**(기습 — 등 뒤의 적을 알아챘나), **회피 후퇴**(`evadeDir`/`evadeFaceAfter`/`evadeRemaining` + `GetActionState`가 후퇴 중엔 Moving) |
 | `Class.h` | 다름 (+21/−9) | `ClassStats.bodyRadius` + 클래스별 값, 스탯 수치 조정, 마법사에 Meteor 추가 |
 | `Skill.h` | 다름 (+27줄) | `SkillType::Meteor`, `Skill.radius`, `MakeMeteor` |
-| `AIBrain.cpp` | 다름 (+17줄) | 내비/거점 연동 |
-| 같음 (복사 불필요) | — | `AIBrain.h`, `Brain.h`, `Command.h`, `Commander.h`, `Item.h`, `Projectile.h`, `Vec3.h` |
+| `AIBrain.cpp` | 다름 (+38줄) | 내비/거점 연동 · **TankBrain 방어 태세 깜빡임 수정**(토글을 상태로 관리) · **GuardBrain 기습 규칙**(등 뒤의 적은 `alerted` 전까지 안 보임, 포위 시 정면 우선, **사거리 안에서만·제자리**, 회피로 물러나는 중엔 끼어들지 않음) |
+| `Command.h` | 다름 (+1줄) | **`Command::holdPosition`** — 접근 금지(자동 반격 전용). 전에는 "같음"이었다 |
+| `Tests/` | **Client 전용** | Sim 단독 테스트(`ContactRulesTest.cpp`, `RunSimTests.ps1`). 서버로 복사할 필요 없다 — 서버에도 Sim이 있으니 거기서 쓰고 싶으면 그때 가져가면 된다 |
+| 같음 (복사 불필요) | — | `AIBrain.h`, `Brain.h`, `Commander.h`, `Item.h`, `Projectile.h`, `Vec3.h` |
 
 `Meta/Player.h`는 Sim 밖(메타 데이터)이라 서버 사본과 무관.
 
@@ -149,10 +213,10 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
 
 ### 지금 당장 (작은 것부터)
 
-1. **턴 카메라 플레이 확인** — 구현·빌드는 끝났고 실제로 도는 걸 아직 못 봤다. PIE에서 전투 중 유닛을 멀리 보내고 도착 순간을 보면 된다. 진단용 `[FM][DBG]` 로그가 들어가 있다.
-2. **`[FM][DBG]` 로그 제거** — 8곳. 턴 카메라 확인이 끝나면 걷어낸다.
-   `FM_CameraPawn.cpp:171,178` / `FMSimManager.cpp:746,860,1246,1257` / `FabledMercenariesPlayerController.cpp:224,262`
-3. **턴 카메라 쿨다운 튜닝** — `ExpandCooldown = 2.0`인데 `turnMax = 2.0`이다. **턴 주기와 카메라 쿨다운이 같아서** 3v3에서는 계속 벌어지려 하거나 계속 쿨다운에 걸릴 수 있다. 플레이해 보고 4~5초로 올리거나 "선택한 유닛은 알리지 않음" 조건을 더한다.
+1. ✅ **턴 카메라 플레이 확인 완료**(2026-12-04) — 잘 돈다. 쿨다운(`ExpandCooldown = 2.0`)도 그대로 두기로 했다
+   (턴 주기 `turnMax = 2.0`과 같아서 걱정했는데 실제로는 거슬리지 않았다).
+2. ✅ **`[FM][DBG]` 로그 제거 완료**(2026-12-04) — 8곳 전부. 지우면서 쓰이지 않게 된 지역 변수도 같이 걷어냈다
+   (`CastSkill`의 `CommandResult R`, `HandleClick`의 로그 전용 줄).
 
 ### STEP 2: 전투 시각화 (진행 중 — 가장 큰 '보이는' 구멍)
 
@@ -168,15 +232,36 @@ Sim은 선딜→발사→후딜→사망까지 다 돌고 있는데 **화면이 
     MCP는 상태머신 그래프에 전이를 못 만든다(`find_node_types`가 "Cannot cast AnimGraphNode_StateMachine to Blueprint"). 화살표만 손으로 그으면 규칙·우선순위는 MCP로 채울 수 있다(전이 그래프 안은 일반 그래프).
   (`Cast → Dead`는 **이제 필요 없다** — 사망이 그래프를 우회하므로. 그래프의 `Dead` 상태도 사실상 사문이다.)
 - **`HitMontage` / `SkillMontages`가 비어 있다** — 크리 피격 반응과 스킬 시전 모션이 아무것도 안 나온다. 동작 에셋이 필요한 일.
-  ⚠️ 붙일 때 §5 "애님 슬롯" 함정을 먼저 읽을 것 — 전신 동작이면 몬타주로는 안 된다.
+  `DefaultSlot`은 전신 슬롯이므로 몬타주로 붙이면 된다(§5). 다만 전신 동작은 처음 붙일 때 본 Z로 한 번 확인할 것 — 아직 런타임 미확인이다.
 - HP/MP 바를 디버그 드로우에서 제대로 된 위젯으로.
 - 피격 반응(히트 플래시/넉백), 스킬 이펙트(현재는 디버그 원·구).
 
 ### NPC 대화 (진행 중)
 
-- `UFMSpeechBubbleWidget`은 완성돼 있다. `ResolveSpeaker()`가 지금은 "내 아바타"만 찾는다 → **이름 → 액터 조회로 바꾸면** 남의 말풍선도 그대로 뜬다(그리는 쪽은 손댈 필요 없음).
-- 말풍선 꼬리(nub)가 네모다 — 삼각형으로.
-- 대화 UI가 `FInputModeUIOnly`를 쓰게 되면 ⚠️ **채팅창이 닫힐 때 항상 `FInputModeGameAndUI`로 되돌려** 입력 모드를 뺏는 버그가 있다. 대화 붙이기 전에 고칠 것.
+✅ **C++ 쪽은 끝났다(2026-12-04).** 남은 건 **에디터 작업**이다 — 아래 "남은 것".
+
+- **`AFMNpc`**(`FMNpc.h/.cpp`, 신규) — 레벨에 놓는 대화 상대. Sim에 들어가지 않고 싸우지도 않는다
+  (그래서 Sim은 NPC의 존재를 모른다). 루트는 클릭이 꽂히는 캡슐(`ECC_Visibility`만 Block),
+  외형은 BP 자식에서 `Mesh`에 꽂는다 — **메시가 없어도 말은 걸린다.**
+  - `DisplayName` / `Lines`(FText 배열, 클릭할 때마다 한 줄씩 순환) / `TalkRadius` 300 /
+    `bGreetOnApproach` / `GreetCooldown` 20초 / `HeadHeight` 195.
+  - **말 거는 길 두 가지**: ① 다가가면 반경에 **들어오는 순간** 첫 대사를 말한다(쿨다운으로 떨림 방지)
+    ② **클릭하면** 다음 대사. 반경 밖이면 `TryTalk()`이 거절하고 클릭은 평소처럼 '그쪽으로 걸어가기'가 된다.
+  - 틱 간격 0.2초(거리만 재는 틱이다). 전투 중엔 말을 걸지 않는다.
+- **말하는 주체 등록부**(`UFMChatSubsystem::RegisterSpeaker`/`UnregisterSpeakerActor`/`FindSpeakerHead`) —
+  NPC가 `BeginPlay`에서 자기 이름으로 등록하고 `EndPlay`에서 빠진다(약참조. 서브시스템은 GameInstance
+  소속이라 레벨보다 오래 산다). 액터로 지우기 때문에 등록 뒤 이름이 바뀌어도 확실히 빠진다.
+- **`ResolveSpeaker` 교체 완료** — ① 등록부에서 이름으로 찾고 ② 없으면 내 아바타(위치 권위가 Sim이라
+  등록부가 아니라 SimManager에게 직접 묻는다). 이름이 빈 말(시스템·전투 로그)은 풍선을 띄우지 않는다.
+  서버가 붙으면 **다른 플레이어의 아바타를 등록부에 넣으면 끝**이고 풍선 쪽은 손댈 필요가 없다.
+- **클릭 배선** — `OnClickCommand`의 탐험/월드맵 분기에서 `Cast<AFMNpc>(Hit.GetActor())` → `TryTalk()`.
+
+**남은 것 (에디터)**
+- `BP_Npc`(AFMNpc 자식) 생성 → `Mesh`에 마네킹+ABP, 디테일에서 `DisplayName`·`Lines` 입력 →
+  `Lvl_WorldVillage`에 배치. ⚠️ 그때까지는 레벨에 NPC가 없어서 동작을 볼 수 없다.
+- 말풍선 꼬리(nub)가 네모다 — 삼각형으로. (`NativePaint`에서 커스텀 버텍스를 그려야 한다)
+- ✅ 입력 모드 문제는 2026-12-02~03에 정리됐다(§0.5 "입력 모드 소유권"). 대화 UI는 띄울 때 `SetModalUI(위젯)`, 닫을 때 `ClearModalUI()`만 부르면 된다 — 모드를 직접 걸지 말 것.
+  ⚠️ 그 경로를 처음 타는 게 대화 UI다. 붙이면서 확인할 것: 대화 중 WASD·클릭이 막히는지, 대화 중 Enter로 채팅이 열려도 게임 조작은 계속 막혀 있는지, 대화창을 닫으면 조작이 돌아오는지, `ClearModalUI`를 일부러 빼먹어도 입력이 안 갇히는지.
 
 ### 에셋 (아트 병목 — `art_pipeline.md`)
 
@@ -200,9 +285,23 @@ Sim은 선딜→발사→후딜→사망까지 다 돌고 있는데 **화면이 
 ## 4. 🔧 남은 Sim 전투 기능
 
 - **탱커 생존력 보강(선택)** — 방어 태세는 정면 한정이라 협공(암살자 측면 백스탭)에 우회됨. "방어 중 가장 가까운 위협을 바라보기" 등. (현재도 시간 벌어 팀 승리엔 충분)
-- **충돌/접촉 규칙**(`combat_class_design.md` §7) — 전사/탱커 밀치고 전진, 방어 태세 탱커 충돌 시 반격뎀+스턴→명령 해제, 암살자 백스탭→모든 명령 취소.
-  (※ `SeparateUnits`로 **겹침 해소**는 들어왔지만 **접촉 규칙**은 아직)
-- **상태이상 등급 체계** — 짧은 스턴=명령 해제 / 상급=명령 취소. (현재 `stunRemaining` 기본형만)
+- **충돌/접촉 규칙**(`combat_class_design.md` §7) — ✅ **거의 완료(2026-12-04)**. Sim 단독 테스트 46개 통과.
+  - 전사/탱커 **밀치고 전진** + 방어 태세 적 충돌 시 **반격뎀·스턴 → 명령 해제**. (⚠️ 플레이 확인 미완)
+  - 암살자 **회피 후 대기**(막은 적 몸에서 **근접 사거리 밖**(138cm)까지 물러나고 명령 취소) + **백스탭**(정면이면 원을 그려 등 뒤로 돌아가서 찌른다). (⚠️ 플레이 확인 미완)
+  - **기습 대응** — 정면은 그 자리에서 즉시, 등 뒤는 한 대 맞고 나서. 자동 반격은 **제자리**(사거리 안만, 마중 안 나감).
+    ✅ **플레이 확인 완료(12-04)** — "마중 나오는 느낌"을 잡아 달라는 요청으로 `holdPosition`을 넣은 뒤 **"지금은 이 상태로 좋다"**.
+  - ✅ 회피 후 '대기'는 **실제로 유지된다**(12-04): 물러나는 거리를 근접 사거리 밖으로 잡고
+    `GuardBrain`도 제자리·사거리 안만 보게 한 뒤로, 브레인을 붙여 둔 채 재교전 0틱을 실측했다.
+  - 🔴 남은 것 하나: **"백스탭 후 모든 명령 취소·정지"** — 찌른 직후엔 대상이 사거리 안에 있으므로
+    `GuardBrain`이 그대로 계속 때린다. Sim에 넣어도 관측되지 않는다. 선택지 3개를 §7 미정에
+    적어 뒀다(적 암살자가 영구 정지하는 문제가 핵심).
+  - 정한 수치와 근거는 `combat_class_design.md` §7 "확정(2026-12-04)" 표에.
+- **적 전용 Brain 붙이기** — ⏸️ **보류(사용자 결정 2026-12-04)**: "적 Brain은 **내가 설계한 규칙이 잘 다듬어졌다고
+  판단될 때부터** 만들어 나갈 것". 그때까지 지금 상태를 유지한다.
+  현재 코드 사실: `ChaseAttackBrain`/`KiteBrain`/`MageBrain`/`HealerBrain`/`TankBrain` 클래스는 다 있지만
+  **아무도 붙이지 않는다** — `SpawnSimUnit`이 아군·적 모두에게 `GuardBrain` 하나만 준다(`FMSimManager.cpp:288`).
+  그래서 지금 적은 '제자리에서 사거리 안의 적에게만 반격하는' 허수아비다. 이건 임시 상태가 아니라 **의도된 현재 상태**다.
+- **상태이상 등급 체계** — 짧은 스턴=명령 해제 / 상급=명령 취소. 지금은 **경미 등급만** 있다(`ReleaseCommand` = 현재 명령만 끊고 예약은 남김). 상급(`예약까지 취소`)은 아직.
 - **전직 트리 / 강림(메타)** — 전사→양손검사/도끼전사 분기, 2~3차 전직 후 강림.
 - 투사체 V2(이동 회피, 포물선 차단 규칙).
 - 수치 튜닝: 지휘관 유형, 불복종 확률 곡선.
@@ -213,8 +312,8 @@ Sim은 선딜→발사→후딜→사망까지 다 돌고 있는데 **화면이 
 
 **빌드**
 - **`/utf-8` 프로젝트 전역 필수** — 한글 주석 cp949 오독 → ODR 크래시(한 세션 날림). 서버/클라 vcxproj 모든 구성 `AdditionalOptions`.
-- 빌드 명령:
-  `& "C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\Build.bat" --% FabledMercenariesEditor Win64 Development -Project="C:\Dev\FabledMercenaries\FabledMercenaries.uproject" -WaitMutex`
+- 빌드 명령 (`-Project`는 **지금 체크아웃 경로**로 — PC마다 다르다, §0.5):
+  `& "C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\Build.bat" --% FabledMercenariesEditor Win64 Development -Project="<체크아웃>\FabledMercenaries.uproject" -WaitMutex`
 - **헤더(UFUNCTION/멤버/시그니처/신규 UPROPERTY) 변경 → 에디터 닫고 풀 리빌드.** 본체(.cpp)만이면 Live Coding OK.
 - **🔴 Live Coding ↔ 풀 빌드 교착** (2026-11-25에 한 시간 날림)
   - 증상: `Ctrl+Alt+F11`은 "**no code changes detected**", 풀 빌드는 "**Unable to build while Live Coding is active**". 양쪽이 서로를 막고 에디터는 옛 DLL을 계속 쓴다.
@@ -224,27 +323,59 @@ Sim은 선딜→발사→후딜→사망까지 다 돌고 있는데 **화면이 
 - **🔴 에디터 로그 시각은 UTC다** (KST−9). `Saved/Logs/FabledMercenaries.log`의 "07:43"은 로컬 **16:43**이다. 이걸 모르고 읽으면 "그건 수정 전 기록"이라고 엉뚱하게 진단한다.
 - **신규 `UPROPERTY` 반영 확인법** — CDO(`/Script/FabledMercenaries.Default__클래스명`)에 값이 보이는지 본다. CDO엔 있는데 BP 인스턴스만 None이면 풀 빌드를 안 한 것.
 
-**애님 슬롯 / 동작 에셋** (2026-11-26, 사망 연출 붙이다 두 번 헛짚음)
-- **🔴 `ABP_Unit`의 `DefaultSlot`은 상체 전용이다** (Layered Blend Per Bone).
-  ❌ **2026-11-28 MCP 실측 결과 이 진단은 틀렸다 — `DefaultSlot`은 전신 슬롯이다.**
-  - AnimGraph = `Locomotion → Slot 'DefaultSlot' → 출력포즈` 3노드뿐. Layered Blend Per Bone 없음. Slot 노드에 본 필터 설정 없음.
+**애님 슬롯 / 동작 에셋**
+
+- **`ABP_Unit`의 `DefaultSlot`은 전신 슬롯이다** (2026-11-28 MCP 실측).
+  - AnimGraph는 `Locomotion → Slot 'DefaultSlot' → 출력포즈` **3노드뿐**이다. Layered Blend Per Bone 없음, Slot 노드에 본 필터 없음.
   - `BP_Unit` Mesh의 AnimClass = `ABP_Unit_C`(코드에서 런타임 교체 없음), ABP 부모 = `AnimInstance`, `SKM_Manny_Simple`의 PostProcessAnimBlueprint = None.
-  - `ABP_Unit.uasset`은 2026-09-08 이후 변경 없음 → 11-26에 이 문장을 쓸 때도 그래프는 이미 이랬다.
-  - 그때 본 "다리는 선 채로 허리만 꺾임"은 **동작 자체의 끝 자세**로 설명된다(아래 `MM_Death_*` 항목 — SingleNode로 틀어도 골반 ~88).
-  - 따라서 전신 몬타주는 `DefaultSlot`으로 틀어도 될 것이다. ⚠️ **런타임 미확인**(MCP에 몬타주 재생+본 측정 수단이 없음) — 실제로 전신 몬타주를 붙일 때 본 Z로 한 번 확인할 것.
-  - `FMUnit.cpp:311` 주석("DefaultSlot을 상체에만 블렌드")도 같은 오진이다. 사망 연출의 SingleNode 우회 자체는 동작하므로 그대로 둬도 무방.
-  슬롯 몬타주(`PlaySlotAnimationAsDynamicMontage`)로 **전신 동작을 재생하면 다리는 선 채로 상체만 움직인다.**
-  공격 동작은 원래 상체 위주라 멀쩡해 보여서 이 제약이 오래 숨어 있었다. `JumpAnim`/`FallAnim`/`WeaponAttackAnims`가 전부 이 슬롯을 쓴다.
-  - **전신 동작이 필요하면**: 그래프를 통째로 우회한다 — `Mesh->SetAnimationMode(EAnimationMode::AnimationSingleNode)` + `Mesh->PlayAnimation(Anim, false)`. 루프를 끄면 마지막 프레임에서 선다. 되돌리기는 `SetAnimationMode(AnimationBlueprint)`.
-  - 정석은 그래프에 전신 슬롯을 하나 추가하는 것. 그건 에디터에서 애님 그래프를 열어야 한다.
-  **MCP로 애님 그래프 읽기**(2026-11-28 확인): `read_graph_dsl`은 애님 BP에서 빈 값을 준다(EventGraph 포함). 대신
-  `list_graphs`(전 그래프 경로) → `find_nodes(graph, title="")` → `get_node_infos(nodes)`로 노드·핀·연결·값까지 읽힌다.
-  스테이트/전이 노드 자체(`AnimStateNode`)는 `get_node_infos`가 에러 → 그 **안쪽 그래프**(`...AnimStateNode_4.Cast`, `...TransitionNode_0.Transition`)를 읽는다.
-  쓰기(`create_node`/`connect_pins`)는 아직 안 해 봤다.
+  - `ABP_Unit.uasset`은 2026-09-08 이후 변경이 없다 — 11-26에도 그래프는 이미 이랬다.
+  - 따라서 **전신 몬타주를 `DefaultSlot`으로 틀어도 된다.** ⚠️ 런타임은 아직 확인 못 했다(MCP에 몬타주 재생+본 측정 수단이 없음) — 실제로 붙일 때 본 Z로 한 번 재 볼 것.
+  - `JumpAnim`/`FallAnim`/`WeaponAttackAnims`가 전부 이 슬롯을 쓴다.
+- **🔴 동적 몬타주는 "끝나기 `BlendOutTime` 전부터" 빠진다** (2026-12-03). `PlaySlotAnimationAsDynamicMontage`의
+  `BlendOutTriggerTime` 기본값이 −1 = `BlendOutTime` 사용이라, 길이를 체공 시간에 맞춰 놔도 **끝 0.15초 동안
+  아래 로코모션이 섞여 올라온다** — 점프에서 "아직 80cm 공중인데 달리기가 시작"으로 보였던 원인.
+  동작을 끝까지 보여야 하면 `BlendOutTriggerTime`에 **0**을 주고, 실제 끝나는 시점(착지 등)에 `Montage_Stop`으로 끊는다.
 - **🔴 `MM_Death_*` 3종은 "선 채로 허리만 꺾인" 자세로 끝난다.** 래그돌로 넘길 전제로 만든 짧은 리액션(0.93~1.13초)이라 **애니메이션만으로는 시체가 눕지 않는다.** 그래서 `bRagdollOnDeath`가 기본 켜짐이다. 끝까지 눕는 동작을 구하면 끄면 된다.
-- **자세는 추측하지 말고 숫자로 확인할 것** — `Mesh->GetBoneTransform(FName("pelvis"/"head"/"foot_l"), RTS_Component)`의 Z를 찍는다.
-  서 있음 = 골반 ~95 / 머리 ~165 / 발 ~0. 누움 = 셋 다 20 아래. **상체만 꺾임 = 골반 ~88 / 머리 ~85 / 발 ~11**(실측값).
-  이 측정 한 번이 추측 두 번보다 빨랐다.
+  사망 연출이 `SetAnimationMode(AnimationSingleNode)`로 그래프를 우회하는 건 이 오진 때문에 고른 길이지만, **그 자체로는 멀쩡히 동작하므로 그대로 둔다**(시체는 애님 그래프가 할 일도 없다).
+- **🔴 자세는 추측하지 말고 숫자로 확인할 것** — `Mesh->GetBoneTransform(FName("pelvis"/"head"/"foot_l"), RTS_Component)`의 Z를 찍는다.
+  서 있음 = 골반 ~95 / 머리 ~165 / 발 ~0. 누움 = 셋 다 20 아래.
+  `MM_Death_*`의 끝 자세(선 채로 허리만 꺾임) = **골반 ~88 / 머리 ~85 / 발 ~11**.
+- **🔴 측정 두 개를 비교할 땐 변수를 하나만 바꿀 것** (2026-11-26에 이걸 안 해서 이틀 돌아감).
+  당시 "슬롯이 상체 전용"이라는 **오진**을 했는데, 근거로 쓴 두 측정이 **동작 에셋과 재생 경로를 동시에 바꾼 것**이었다 —
+  몬타주(Front_03, 0.93초) 골반87/발10 vs SingleNode(Front_01, 1.10초) 골반88/발11.
+  골반·발이 거의 같다는 게 이미 "슬롯은 전신"이라는 증거였는데(상체 전용이면 다리가 Idle 포즈 골반~95/발~0에서 왔어야 한다),
+  머리 15cm 차이를 수정의 효과로 읽었다. **같은 동작으로 양쪽을 쟀으면 그 자리에서 드러났다.**
+
+**Sim (순수 C++)**
+
+- **🔴 Sim은 UE 없이 컴파일·실행해서 검증할 수 있다.** 엔진 비의존이라는 게 그냥 원칙이 아니라 도구다 —
+  에디터를 닫고 풀 빌드하는 왕복 없이 규칙이 실제로 발동하는지 그 자리에서 확인된다. 2026-12-04에 접촉 교전을
+  이렇게 검증했고(단정 15개 통과), 선결 버그 두 개를 그 과정에서 잡았다. **전투 규칙을 고치면 여기부터 돌릴 것.**
+  ```powershell
+  .\Source\FabledMercenaries\Sim\Tests\RunSimTests.ps1 -W4
+  ```
+  - 테스트는 `Sim/Tests/ContactRulesTest.cpp`. 스크립트가 vswhere로 VS를 찾아 빌드·실행하고, 종료 코드 0 = 전부 통과.
+  - ⚠️ **`#ifdef FM_SIM_STANDALONE_TEST` 가드 밖에 테스트 코드를 쓰지 말 것.** UBT는 모듈 폴더의 모든 `.cpp`를
+    빌드에 넣으므로, UE 빌드에서는 이 파일이 **빈 파일**이어야 한다(안 그러면 `main()`이 둘이 된다).
+    가드 없이 컴파일해 빈 오브젝트(521바이트)가 나오는 것까지 확인했다.
+  - `Unit`의 `current`/`executing`이 public이라 **게이지·턴테이블을 우회해 명령을 직접 설치**할 수 있다(`ForceMove`/`ForceAttack`).
+  - `-W4`를 꼭 켤 것 — 아래 `attackSlow` 버그를 "참조되지 않은 지역 변수" 경고가 찾아 줬다.
+    (남아 있는 `AIBrain.cpp`의 C4100 `dt` 6개는 쓰지 않는 가상함수 인자다 — 무해)
+- **🔴 '토글' 명령을 AI가 '수행 중인가'로 막으면 매 프레임 뒤집힌다** (2026-12-04에 발견, 그 전까지 쭉 깨져 있었음).
+  `Defend`는 `defendStance`를 토글하고 **한 틱에 완료**된다. `TankBrain`은 `!(executing && type==Defend)`로 재발급을
+  막았는데, 완료된 다음 틱엔 `executing==false`라 또 보낸다 → **방어 태세가 120틱 중 60틱만 켜져 있었다**(전환 120회).
+  구 코드로 돌려 실측해 확인한 수치다. 토글은 **'지금 상태'(`defendStance`)를 보고** 필요할 때만 보내야 한다.
+  - 곁딸린 함정: 방어 태세 중엔 Move가 막히므로(`CombatSim`의 Move 케이스) **자리를 옮기기 전에 태세를 먼저 꺼야 한다.**
+    안 끄면 영원히 전진하지 못하는 Move를 붙들고 선다. 예전엔 깜빡임이 이걸 우연히 가려 주고 있었다.
+- **🔴 계산만 해 두고 안 쓰는 값** — `Attack` 케이스가 `preD`/`postD`(방어 태세 공격 둔화)를 구해 놓고
+  비교는 `u.attackPreDelay`로 했다. **`attackSlow = 1.8`이 아무 효과도 없었다.** 2026-12-04에 고쳤고,
+  이제 방어 태세 탱커의 선딜이 0.5 → 0.9초로 실측된다. `/W4` C4189 경고가 단서였다.
+
+**MCP로 애님 그래프 읽기** (2026-11-28 확인)
+- `read_graph_dsl`은 애님 BP에서 빈 값을 준다(EventGraph 포함). 대신
+  `list_graphs`(전 그래프 경로) → `find_nodes(graph, title="")` → `get_node_infos(nodes)`로 노드·핀·연결·값까지 읽힌다.
+- 스테이트/전이 노드 자체(`AnimStateNode`)는 `get_node_infos`가 에러 → 그 **안쪽 그래프**(`...AnimStateNode_4.Cast`, `...TransitionNode_0.Transition`)를 읽는다.
+- 쓰기(`create_node`/`connect_pins`)는 아직 안 해 봤다. 상태머신 그래프에 **전이를 새로 만들지는 못한다**(`find_node_types`가 "Cannot cast AnimGraphNode_StateMachine to Blueprint").
 
 **에디터**
 - **"컴파일" ≠ "저장".** BP는 자동저장 안 됨 → 닫기 전 **모두 저장**. (복구는 `Saved/Autosaves/`)

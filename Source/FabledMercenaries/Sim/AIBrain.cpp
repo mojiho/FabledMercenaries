@@ -206,6 +206,20 @@ void TankBrain::Decide(CombatSim& sim, Unit& self, float dt)
 
 	float distToEnemy = (enemy->pos - self.pos).Length();
 
+	// 🔴 Defend는 '토글' 명령이고 한 틱에 완료된다(CombatSim). 그래서 '수행 중인가'로 재발급을 막으면
+	//    다음 틱엔 이미 executing=false라 또 보내게 되고, 매 프레임 켜고 끄기를 반복한다
+	//    (= 방어가 절반의 프레임만 걸린다). 반드시 '지금 켜져 있나'를 보고 필요할 때만 보낸다.
+	//    또 방어 태세 중엔 Move가 막히므로(CombatSim의 Move 케이스) 자리를 옮기기 전에 먼저 꺼야 한다 —
+	//    안 끄면 영원히 전진하지 못하는 Move 명령을 붙들고 선다.
+	//    @return 이번 틱을 전환에 썼다(= 다른 명령은 다음 틱에)
+	auto SetStance = [&](bool bOn) -> bool
+	{
+		if (self.defendStance == bOn) return false;
+		Command d; d.type = CommandType::Defend;
+		sim.IssueCommand(self.id, d, false);
+		return true;
+	};
+
 	// (A) 후방 아군 없음 → 평범하게 돌격 공격
 	if (!protectee)
 	{
@@ -215,10 +229,15 @@ void TankBrain::Decide(CombatSim& sim, Unit& self, float dt)
 				&& self.current.targetId == enemy->id;
 			if (!atking) { Command a; a.type = CommandType::Attack; a.targetId = enemy->id; sim.IssueCommand(self.id, a, false); }
 		}
-		else if (!(self.executing && self.current.type == CommandType::Move))
+		else
 		{
-			Command m; m.type = CommandType::Move; m.waypoints.push_back(enemy->pos);
-			sim.IssueCommand(self.id, m, false);
+			// 보호 대상이 죽어 여기로 떨어졌을 수 있다 — 방어 태세가 남아 있으면 이동이 막힌다
+			if (SetStance(false)) return;
+			if (!(self.executing && self.current.type == CommandType::Move))
+			{
+				Command m; m.type = CommandType::Move; m.waypoints.push_back(enemy->pos);
+				sim.IssueCommand(self.id, m, false);
+			}
 		}
 		return;
 	}
@@ -238,7 +257,8 @@ void TankBrain::Decide(CombatSim& sim, Unit& self, float dt)
 	}
 	else if (distToGuard > 40.f)
 	{
-		// 자리 이탈 → 보호 위치로 이동(투사체 몸빵 라인 형성)
+		// 자리 이탈 → 보호 위치로 이동(투사체 몸빵 라인 형성). 태세를 먼저 푼다
+		if (SetStance(false)) return;
 		if (!(self.executing && self.current.type == CommandType::Move))
 		{
 			Command m; m.type = CommandType::Move; m.waypoints.push_back(guardPos);
@@ -247,12 +267,8 @@ void TankBrain::Decide(CombatSim& sim, Unit& self, float dt)
 	}
 	else
 	{
-		// 자리 잡음 → 방어 태세 유지(투사체/돌진/평타 흡수)
-		if (!(self.executing && self.current.type == CommandType::Defend))
-		{
-			Command d; d.type = CommandType::Defend;
-			sim.IssueCommand(self.id, d, false);
-		}
+		// 자리 잡음 → 방어 태세 유지(투사체/돌진/평타 흡수 + 밀고 들어온 적에게 반격)
+		SetStance(true);
 	}
 }
 
@@ -260,12 +276,43 @@ void GuardBrain::Decide(CombatSim& sim, Unit& self, float dt)
 {
 	if (self.executing) return;                 // 플레이어 명령 수행 중 → 개입 안 함
 
-	Unit* target = sim.FindNearestHostile(self);
-	if (!target) return;
+	// 🔴 회피로 물러나는 중에는 끼어들지 않는다(§7). 안 그러면 물러나기 시작한 다음 틱에
+	//    브레인이 공격 명령을 내리고, 그 명령이 물러나기를 덮어서 **제자리에서 다시 맞붙는다**
+	//    (실측: 재교전 78틱, 최종 거리 60cm). 다 빠진 뒤에 다시 판단한다 —
+	//    그때는 사거리 밖이라 자동 반격 대상이 아니다. 플레이어 명령은 여전히 물러나기를 끊는다.
+	if (self.evadeRemaining > 0.f) return;
 
-	float dist = (target->pos - self.pos).Length();
-	if (dist > GUARD_AGGRO) return;             // 어그로 범위 밖이면 무시 (멀리 안 쫓아감)
+	// '지금 이 자리에서 때릴 수 있는 적'을 고른다 — 자동 반격은 **한 걸음도 움직이지 않는다**.
+	// 전에는 어그로 반경(300) 안이면 걸어가서 붙었는데, 그러면 전투가 시작될 때 양쪽이 알아서
+	// 마중 나와 뒤엉킨다. 붙어서 싸우는 건 플레이어 명령으로만 하게 한다(2026-12-04 플레이 판단).
+	// 그래서 사거리(근접 120 / 궁수 700) **와** 어그로 반경을 모두 넘지 않아야 한다 —
+	// 사거리만 보면 궁수·마법사가 전투 시작 직후 저 멀리서 알아서 쏘기 시작한다.
+	//
+	// 🔴 등 뒤의 적은 **보이지 않는다**: 아직 한 대도 안 맞았으면(alerted=false) 후방의 적은
+	//    아예 세지 않는다 — 그래서 기습이 성립한다(정면이면 그 자리에서 즉시 대응, 후면이면
+	//    한 대 맞고 나서 대응). 맞는 순간 ResolveHit이 alerted를 켜고 몸도 공격자 쪽으로 돌린다.
+	//    최근접만 보면 안 된다: 뒤의 적이 더 가깝다는 이유로 앞의 적까지 무시하면
+	//    둘러싸인 유닛이 가만히 서서 맞는다. 그래서 FindNearestHostile 대신 직접 훑는다.
+	const Unit* pick = nullptr;
+	float bestDist = 0.f;
+	for (const auto& [id, u] : sim.Units())
+	{
+		if (u.id == self.id || !u.alive || u.faction == self.faction) continue;
 
-	Command atk; atk.type = CommandType::Attack; atk.targetId = target->id;
-	sim.IssueCommand(self.id, atk, false);      // 근처 적에게 반격
+		const float d = (u.pos - self.pos).Length();
+		if (d > GUARD_AGGRO)     continue;                                 // 멀리 안 쫓아감
+		if (d > self.attackRange) continue;                                // 걸어가지 않는다 — 제자리 사거리만
+		if (!self.alerted && CombatSim::IsBehindTarget(u.pos, self)) continue;   // 등 뒤 — 못 봤다
+
+		// 최근접, 같은 거리면 id 낮은 쪽. _units는 unordered_map이라 순회 순서가 보장되지
+		// 않으므로 동률을 id로 끊어야 서버와 같은 대상을 고른다
+		if (!pick || d < bestDist || (d == bestDist && u.id < pick->id)) { pick = &u; bestDist = d; }
+	}
+	if (!pick) return;
+
+	Command atk;
+	atk.type         = CommandType::Attack;
+	atk.targetId     = pick->id;
+	atk.holdPosition = true;                    // 제자리 — 사거리를 벗어나면 Sim이 명령을 놓는다
+	sim.IssueCommand(self.id, atk, false);      // 사거리 안의 적에게 반격
 }

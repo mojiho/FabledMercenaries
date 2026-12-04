@@ -153,8 +153,12 @@ void AFMUnit::UpdateVertical(float GroundZ, float HorizMove, float DeltaSeconds)
 		VisualZ += VertVel * DeltaSeconds;
 		AirTime += DeltaSeconds;
 
-		// 걸어서 떨어질 때만 낙하 루프 (점프는 점프 모션 유지). 작은 턱에서 깜빡이지 않게 잠깐 뒤에
-		if (!bJumped && !FallMontage.IsValid() && FallAnim && AirTime >= FallAnimDelay && Mesh)
+		// 낙하 루프로 넘길 때 — ① 걸어서 떨어지는 중이거나 ② 점프 동작이 끝났는데 아직 떨어지는 중.
+		// ②는 턱에서 앞으로 뛰어내린 경우다: 체공이 점프 동작보다 길어서, 안 넘기면
+		// 공중에서 대기/달리기 자세로 떨어져 '멈춘 뒤 떨어지는' 것처럼 보인다.
+		// 작은 턱에서 깜빡이지 않게 FallAnimDelay만큼은 기다린다.
+		const bool bJumpAnimHolding = bJumped && AirTime < JumpAnimEnd;
+		if (!bJumpAnimHolding && !FallMontage.IsValid() && FallAnim && AirTime >= FallAnimDelay && Mesh)
 			if (UAnimInstance* Inst = Mesh->GetAnimInstance())
 				FallMontage = Inst->PlaySlotAnimationAsDynamicMontage(FallAnim, TEXT("DefaultSlot"), 0.1f, 0.15f, 1.f, 1000);
 
@@ -195,11 +199,16 @@ void AFMUnit::Land()
 	bJumped   = false;
 	VertVel   = 0.f;
 	AirTime   = 0.f;
-	if (UAnimMontage* M = FallMontage.Get())
-		if (Mesh)
-			if (UAnimInstance* Inst = Mesh->GetAnimInstance())
-				Inst->Montage_Stop(0.15f, M);
+	if (Mesh)
+		if (UAnimInstance* Inst = Mesh->GetAnimInstance())
+		{
+			if (UAnimMontage* M = FallMontage.Get()) Inst->Montage_Stop(0.15f, M);
+			// 점프 동작은 착지 순간에 끊는다 — 지형이 들쭉날쭉해 예상보다 일찍/늦게 닿아도
+			// 공중에서 달리기가 섞이거나 땅에서 점프 동작 뒷부분을 계속 재생하지 않게
+			if (UAnimMontage* J = JumpMontage.Get()) Inst->Montage_Stop(0.1f, J);
+		}
 	FallMontage.Reset();
+	JumpMontage.Reset();
 }
 
 void AFMUnit::PlayEntrance(const FVector& FromOffset, float RunTime, float Delay)
@@ -250,13 +259,20 @@ bool AFMUnit::StartJump()
 	bJumped   = true;
 	AirTime   = 0.f;
 
+	// 같은 높이에 내릴 때의 체공 시간 — 애님 길이를 여기에 맞춘다.
+	// 턱에서 뛰어내리면 실제 체공이 이보다 길어진다 → 그때부턴 낙하 루프로 넘긴다(UpdateVertical)
+	const float AirDuration = 2.f * VertVel / G;
+	JumpAnimEnd = AirDuration;
+
 	if (JumpAnim && Mesh)
 		if (UAnimInstance* Inst = Mesh->GetAnimInstance())
 		{
-			// 애님 길이를 체공 시간에 맞춘다 — 같은 높이에 내릴 때 착지 순간 동작도 같이 끝나게
-			const float AirDuration = 2.f * VertVel / G;
 			const float Rate = JumpAnim->GetPlayLength() / FMath::Max(AirDuration, 0.05f);
-			Inst->PlaySlotAnimationAsDynamicMontage(JumpAnim, TEXT("DefaultSlot"), 0.05f, 0.15f, Rate);
+			// BlendOutTriggerTime=0 — 기본값(-1)은 '끝나기 BlendOutTime 전부터' 빠지기 시작한다.
+			// 체공 0.63초에 블렌드아웃 0.15초면 아직 80cm 공중인데 아래 로코모션(달리기)이 섞여 올라온다.
+			// 0으로 두면 동작이 끝난 뒤에 빠지고, 실제 착지는 Land()가 끊는다
+			JumpMontage = Inst->PlaySlotAnimationAsDynamicMontage(
+				JumpAnim, TEXT("DefaultSlot"), 0.05f, 0.15f, Rate, 1, /*BlendOutTriggerTime*/ 0.f);
 		}
 	return true;
 }
@@ -307,11 +323,13 @@ bool AFMUnit::PlayDeathPose(bool bStartAtEnd)
 	const float Len = Fall->GetPlayLength();
 
 	// 애님 그래프를 거치지 않고 이 동작만 직접 재생한다.
+	// 시체는 애님 그래프가 할 일이 없으므로 통째로 꺼 두는 편이 단순하고 확실하다.
+	// (되돌리기는 EndRagdoll의 SetAnimationMode(AnimationBlueprint).)
 	//
-	// 슬롯 몬타주로는 안 된다 — ABP_Unit이 DefaultSlot을 상체에만 블렌드해서(Layered Blend Per Bone)
-	// 다리는 선 채로 상체만 꺾인다. 실측값이 그대로 말해 준다: 골반Z=87(선 높이) 발Z=10(바닥) 머리Z=102.
-	// 전신 슬롯을 하나 추가하는 게 정석이지만 그건 그래프를 열어 고쳐야 하는 일이고,
-	// 시체는 애초에 그래프가 할 일이 없다. 통째로 끄는 편이 단순하고 확실하다
+	// ※ 이 길을 고른 원래 이유 — "ABP_Unit이 DefaultSlot을 상체에만 블렌드한다" — 는 오진이었다.
+	//    DefaultSlot은 전신 슬롯이다(2026-11-28 MCP 실측). 진짜 원인은 MM_Death_* 자체가
+	//    선 채로 허리만 꺾인 자세로 끝나는 것이고, 그건 래그돌(bRagdollOnDeath)이 해결한다.
+	//    즉 슬롯 몬타주로 바꿔도 되지만, 지금 이 방식도 맞게 동작하므로 굳이 바꾸지 않는다.
 	Mesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
 
 	if (bStartAtEnd)

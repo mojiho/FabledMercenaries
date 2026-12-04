@@ -49,6 +49,19 @@ public:	// 등록 — brain 기본 null(=사람 조종). AI면 구체 Brain을 m
 	std::function<void(uint64_t unitId)>                            OnDeath;           // 사망
 	std::function<void(uint64_t unitId, SkillType type)>           OnSkillCast;        // 스킬 시전
 
+	// ---------- 접촉 교전 통지 (§7) ----------
+	// 피해·스턴 자체는 OnDamaged/OnStunned로 따로 가고, 이 둘은 '무슨 일이 벌어졌나'를 알린다.
+	// 없으면 화면엔 데미지 숫자만 떠서 방패에 막힌 건지 그냥 맞은 건지 구분이 안 된다.
+
+	/** 방패에 부딪혀 반격당했다 — blockerId가 밀고 들어온 pusherId를 받아쳤다 */
+	std::function<void(uint64_t blockerId, uint64_t pusherId)>      OnContactCounter;
+
+	/** 길이 막혀 물러났다 — unitId가 blockerId에게 막혀 회피했다(암살자) */
+	std::function<void(uint64_t unitId, uint64_t blockerId)>        OnEvade;
+
+	/** 행동 불가에 걸렸다(초). 접촉 반격·돌진 충돌 양쪽에서 온다 */
+	std::function<void(uint64_t unitId, float seconds)>             OnStunned;
+
 	// ---------- 지형 ----------
 
 	/**
@@ -79,6 +92,12 @@ public:	// 등록 — brain 기본 null(=사람 조종). AI면 구체 Brain을 m
 	const std::unordered_map<uint64_t, Unit>& Units() const { return _units; }
 
 	Unit* FindNearestHostile(const Unit& self);   // 살아있는 다른 진영 중 최근접 (없으면 nullptr)
+
+	/**
+	 * fromPos가 target의 후면인가 — ResolveHit의 후면 크리 판정과 같은 식을 쓴다.
+	 * public인 이유: Brain도 '등 뒤에서 걸어온 싸움'을 같은 기준으로 봐야 한다(GuardBrain).
+	 */
+	static bool IsBehindTarget(const Vec3& fromPos, const Unit& target);
 
 	const std::vector<Projectile>& Projectiles() const { return _projectiles; }  // 발사체(화살/투사체) 목록
 
@@ -139,6 +158,93 @@ private:
 	 * 둘 중 하나라도 빠지면 같은 입력에서 서버와 클라의 좌표가 갈린다.
 	 */
 	void SeparateUnits(float dt);
+
+	// ---------- 접촉 교전 (combat_class_design.md §7) ----------
+
+	/**
+	 * 접촉 교전 규칙 — '밀치고 전진' 중인 근접 브루저가 **방어 태세인 적**과 몸이 닿으면
+	 * 반격 데미지 + 짧은 스턴 → 현재 명령 해제. (방패에 부딪힌 셈)
+	 *
+	 * 겹침 해소(SeparateUnits) **전에** 돈다 — 막 부딪힌 순간의 겹침을 봐야 한다.
+	 * 뒤에 두면 이미 떼어 놓은 좌표를 보게 되어 접촉을 놓친다.
+	 */
+	void ResolveContacts(float dt);
+
+	/** pusher가 blocker의 방패에 부딪혔을 때. 조건이 안 맞으면 아무 일도 하지 않는다 */
+	void TryShieldCounter(Unit& pusher, Unit& blocker);
+
+	/**
+	 * 지금 '밀치고 전진' 중인가 — 근접 브루저(전사/탱커)가 이동/접근 명령을 수행 중일 때.
+	 * 밀어내기 질량 배수(SeparateUnits)와 반격 판정(ResolveContacts)이 같은 기준을 쓴다.
+	 */
+	static bool IsPushingThrough(const Unit& u);
+
+	/**
+	 * 암살자가 접근(이동/접근공격) 중인가 — 접촉 시 '회피 후 대기' 규칙의 대상(§7).
+	 * 멈춰 있을 때의 접촉은 그냥 밀어내기로 푼다(가만히 선 유닛이 저절로 물러나면 안 된다).
+	 */
+	static bool IsAssassinOnApproach(const Unit& u);
+
+	/**
+	 * 암살자가 앞을 막은 적과 닿았을 때 — **물러나고(회피) 대기 상태가 된다**(§7).
+	 * 전사/탱커처럼 밀고 들어가지도, 몸을 통과하지도 않는다: 진형에 막히면 다음 지시를 기다린다.
+	 * 노리던 대상 본인과의 접촉은 제외한다(찌르려던 상대에게서 물러날 이유가 없다).
+	 */
+	void TryAssassinEvade(Unit& assassin, Unit& blocker);
+
+	/**
+	 * 회피로 물러나는 중인 유닛을 **몇 프레임에 걸쳐** 민다(`Unit::evadeRemaining`).
+	 * TryAssassinEvade가 방향·거리만 심고, 실제 이동은 여기서 나눠 한다 — 한 틱에 옮기면
+	 * 순간이동으로 보인다. 벽에 막히면 그 자리에서 끝내고, 새 명령이 들어오면 명령이 이긴다.
+	 */
+	void DriveEvadeRetreat(float dt);
+
+	/** 예약까지 비우고 선다 — '명령 취소'(§7 상급). 해제(ReleaseCommand)와 달리 큐를 남기지 않는다 */
+	static void CancelAndStop(Unit& u);
+
+	// 후면 접근 지점 = 대상 등 뒤로 '사거리 × 이 값'. 사거리(암살자 120) 안쪽이어야 도착 즉시 찌른다
+	static constexpr float BACKSTAB_APPROACH = 0.7f;
+
+	// 등 뒤로 돌 때 한 틱에 앞서 찍는 각도(라디안, 60°). 몸을 직선으로 지나갈 수 없으니
+	// 반경 BACKSTAB_APPROACH×사거리 원을 따라 돈다. 크면 성급히 파고들고, 작으면 느릿하게 돈다
+	static constexpr float BACKSTAB_ARC = 1.0471976f;
+
+	/**
+	 * 회피로 물러설 거리 = 자기 근접 사거리 × 이 배수 → **근접 공격이 닿지 않는 자리**.
+	 *
+	 * 겹침만 푸는 정도(반경합 60 + 여유 40 = 100cm)로는 근접 사거리(120) 안이라, 물러난 그 자리에서
+	 * 바로 다시 맞붙는다 — 물러난 의미가 없다(2026-12-04 플레이 판단). 사거리에서 파생시키는 이유는
+	 * 클래스 수치를 고쳐도 따라오게 하려는 것. 근접 사거리는 전사·탱커·암살자가 모두 120이라
+	 * '내 사거리 밖'이 곧 '상대 근접도 못 닿는 거리'다(원거리는 당연히 계속 쏠 수 있다).
+	 */
+	static constexpr float EVADE_RANGE_MARGIN = 1.15f;
+
+	// 위 거리의 하한 — 사거리가 아무리 짧아도 최소 이만큼은 몸에서 떨어진다(cm 단위, 반경합에 더한다)
+	static constexpr float EVADE_CLEARANCE = 40.f;
+
+	// 물러나는 속도 = 이속 × 이 배수. 암살자(360)면 540cm/s → 138cm를 0.26초(약 15프레임)에.
+	// 올리면 튕기듯 빠지고, 1보다 낮추면 평소 달리기보다 느려 '물러난다'로 안 읽힌다
+	static constexpr float EVADE_SPEED_MULT = 1.5f;
+
+	/**
+	 * 방어 태세의 근거가 되는 액티브 방어 스킬. 없으면 null.
+	 *
+	 * `defendStance`는 Defend 명령으로 누구나 켤 수 있지만, 막아낼 스킬이 없으면
+	 * TryDefend도 아무것도 막지 못한다 — 반격도 같은 기준이어야 한다(= 방패가 없다).
+	 * 클래스를 직접 비교하지 않는 이유: 방어기는 ClassStats가 아니라 Skill로 관리한다(§3).
+	 */
+	static const Skill* ActiveDefense(const Unit& u);
+
+	/** 현재 명령을 '완료'가 아닌 사유로 끊는다(스턴 등). 예약은 남겨 둔다 */
+	void ReleaseCommand(Unit& u);
+
+	/** 완료/해제 공통 뒤처리 — 예약이 있으면 승격, 없으면 Idle. 양쪽이 갈리지 않게 한 곳에 */
+	static void AdvanceCommand(Unit& u);
+
+	static constexpr float PUSH_THROUGH_MASS    = 4.0f;  // 밀치고 전진 중의 질량 배수(진형을 비집고 들어간다)
+	static constexpr float CONTACT_COUNTER_MULT = 0.5f;  // 반격 데미지 = 방어자 공격력 × 이 값 (휘두름이 아니라 방패 충돌)
+	static constexpr float CONTACT_STUN         = 0.5f;  // 반격 스턴(초) — 설계 문서 §7의 "약 0.5초"
+	static constexpr float CONTACT_CD           = 1.0f;  // 같은 유닛이 또 반격당하기까지(초)
 
 	static constexpr float PUSH_RATE      = 0.6f;   // 겹친 양의 몇 할을 이번 틱에 떼어낼지 (1=즉시, 떨림)
 	static constexpr float STUCK_GIVEUP   = 1.2f;   // 이 시간 동안 나아가지 못하면 이동 포기(초)

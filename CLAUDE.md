@@ -11,10 +11,13 @@ UE 5.8 C++ 프로젝트. 1인 개발(프로그래머), 병목은 아트.
 
 ## 경로
 
-- 프로젝트 루트: `C:\Dev\FabledMercenaries` (예전 문서의 `D:\MMO\Client`와 같은 것)
+- ⚠️ **프로젝트 루트는 PC마다 다르다. 경로를 여기서 베끼지 말고 현재 작업 폴더를 쓸 것.**
+  - PC A: `D:\MMO\Client` — 옆에 `MMO/Server`, `MMO/SimTesst` 사본이 **있다**
+  - PC B: `C:\Dev\FabledMercenaries` — Server/SimTesst 사본이 **없다**
+  - 둘 다 같은 저장소다. 한글 경로는 UE 빌드를 깨므로 피한다.
 - 엔진: `C:\Program Files\Epic Games\UE_5.8`
 - Sim 코어 정본: `Source/FabledMercenaries/Sim/` (엔진 비의존 순수 C++ — `UWorld`/`AActor` 넣지 말 것)
-- 서버 사본(`MMO/Server/GameServer/Sim/`)과 SimTesst는 **이 체크아웃에 없다.**
+- 서버 사본(`MMO/Server/GameServer/Sim/`)·SimTesst는 **체크아웃에 없을 수 있다** — 없으면 §STATUS 2의 동기화 표만 갱신하고 넘어간다.
 - 설계 문서: `docs/` (`combat_class_design.md`, `prototype_phase_p0_design.md`, `server_technical_design_v2.md`, `art_pipeline.md`)
 
 ## 코드 지도 (2026-11-28 훑음, 게임 코드 ~9k줄)
@@ -50,6 +53,11 @@ UFMGameInstance(MetaPlayer: 로스터·인벤·장비) ◀▶ 전투 시작/종�
 
 `Meta/Player.h` — `MetaPlayer`/`Mercenary`/`ItemStack`. Sim 밖의 영속 데이터(역시 순수 C++).
 
+**`Sim/Tests/`** — Sim 단독 테스트. **전투 규칙을 고치면 에디터 왕복 전에 여기부터 돌릴 것:**
+`.\Source\FabledMercenaries\Sim\Tests\RunSimTests.ps1 -W4` (종료 코드 0 = 통과).
+⚠️ 테스트 코드는 반드시 `#ifdef FM_SIM_STANDALONE_TEST` 안에 — UBT가 모듈의 모든 `.cpp`를 가져가므로
+UE 빌드에서는 빈 파일이어야 한다. 자세한 건 STATUS §5 "Sim (순수 C++)".
+
 ### UE 레이어
 
 | 클래스 | 파일 | 비고 |
@@ -60,7 +68,8 @@ UFMGameInstance(MetaPlayer: 로스터·인벤·장비) ◀▶ 전투 시작/종�
 | `AFM_CommanderAvatar` | `Core/FM_CommanderAvatar.*` | 탐험 아바타 |
 | `AFMUnit` | `FMUnit.*` → `BP_Unit` | 표시 액터. 애님·몬타주·사망/래그돌·무기 외형·외곽선. `BP_On*` 이벤트로 BP 확장 |
 | `UFMGameInstance` | `FMGameInstance.*` | `MetaPlayer` 소유. 로스터·인벤토리 BP API |
-| `UFMChatSubsystem` | `FMChatSubsystem.*` | 채팅/전투로그 버스(GameInstanceSubsystem) |
+| `UFMChatSubsystem` | `FMChatSubsystem.*` | 채팅/전투로그 버스(GameInstanceSubsystem) + 말하는 주체 등록부(이름→액터, 말풍선이 쓴다) |
+| `AFMNpc` | `FMNpc.*` → `BP_Npc` | 대화 NPC. Sim 밖(싸우지 않음). 다가가면 인사, 클릭하면 다음 대사 |
 | 인카운터 데이터 | `FMEncounter.h` | `EFMClass`, `FFMUnitSpawn`, `FFMEncounterDef`(DataTable 행) |
 | 맵 액터 | `FMEncounterSymbol`, `FMWorldMapNode`, `FMRestNode` | 배회 심볼 / 월드맵 노드 / 휴식 |
 | 위젯 C++ 부모 | `FM*Widget.*` | 각각 `Content/UI/WBP_*`의 부모. 레이아웃은 BP, 로직은 C++ |
@@ -85,22 +94,22 @@ UFMGameInstance(MetaPlayer: 로스터·인벤·장비) ◀▶ 전투 시작/종�
 
 ## 빌드
 
-VS "빌드" 금지(MSB4018). UBT 직접:
+VS "빌드" 금지(MSB4018). UBT 직접 — **`-Project`는 현재 작업 폴더의 `.uproject`로** (루트가 PC마다 다르다):
 
 ```powershell
-& "C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\Build.bat" FabledMercenariesEditor Win64 Development -Project="C:\Dev\FabledMercenaries\FabledMercenaries.uproject" -WaitMutex
+& "C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\Build.bat" FabledMercenariesEditor Win64 Development -Project="$PWD\FabledMercenaries.uproject" -WaitMutex
 ```
 
 - **에디터가 켜져 있으면 풀 빌드가 막힌다**("Unable to build while Live Coding is active"). 헤더(UFUNCTION/UPROPERTY/멤버/시그니처) 변경 → 에디터 닫고 풀 빌드. .cpp만이면 Live Coding(Ctrl+Alt+F11).
 - 빌드 반영 확인: `Binaries/Win64/UnrealEditor-FabledMercenaries.dll` 수정 시각 vs 소스 수정 시각.
-- 프로젝트 파일 재생성: `Build.bat -projectfiles -project="C:\Dev\FabledMercenaries\FabledMercenaries.uproject"`
+- 프로젝트 파일 재생성: `Build.bat -projectfiles -project="$PWD\FabledMercenaries.uproject"`
 - 편집기는 Rider.
 
 ## 규칙 / 함정 요약 (자세한 건 STATUS §5)
 
 - 소스는 한글 주석 사용 — `/utf-8` 필수. 파일 인코딩 바꾸지 말 것.
 - 에디터 로그(`Saved/Logs/FabledMercenaries.log`) 시각은 **UTC**(KST−9).
-- `ABP_Unit`의 `DefaultSlot`은 **전신 슬롯**이다(2026-11-28 MCP 실측. "상체 전용"이라는 옛 기록·`FMUnit.cpp:311` 주석은 오진). 사망은 현재 `AnimationSingleNode`로 그래프를 우회한다.
+- `ABP_Unit`의 `DefaultSlot`은 **전신 슬롯**이다(2026-11-28 MCP 실측). "상체 전용"이라던 옛 기록은 오진이었고 2026-12-03에 문서·주석 모두 정정했다. 사망은 현재 `AnimationSingleNode`로 그래프를 우회하는데, 그 길을 고른 이유가 오진이었을 뿐 동작은 맞으므로 그대로 둔다.
 - 애님 BP는 MCP `read_graph_dsl`이 빈 값 → `list_graphs` → `find_nodes` → `get_node_infos`로 읽는다.
 - BP는 자동저장 안 됨. `.uasset`은 바이너리라 Claude가 직접 못 고친다 → 에디터 작업은 사용자에게 단계로 안내하거나 unreal-mcp(`http://127.0.0.1:8000/mcp`, 에디터 켜져 있어야 연결됨) 사용.
   - MCP 서버 자동 시작: `Config/DefaultEditorPerProjectUserSettings.ini`의 `bAutoStartServer=True`(플러그인 기본값은 꺼짐). 안 뜨면 에디터 콘솔 `ModelContextProtocol.StartServer`.

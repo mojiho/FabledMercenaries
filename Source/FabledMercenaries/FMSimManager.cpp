@@ -81,6 +81,8 @@ AFMSimManager::AFMSimManager()
 	Add(DebugEncounter.Allies,  EFMClass::Warrior, -100.f);
 	Add(DebugEncounter.Allies,  EFMClass::Mage,       0.f);
 	Add(DebugEncounter.Allies,  EFMClass::Archer,   100.f);
+	// 암살자는 접촉 규칙(§7 회피 후 대기 / 백스탭)을 눈으로 보려고 넣었다 — 디버그 조우 전용
+	Add(DebugEncounter.Allies,  EFMClass::Assassin, 200.f);
 	Add(DebugEncounter.Enemies, EFMClass::Warrior, -100.f);
 	Add(DebugEncounter.Enemies, EFMClass::Tanker,     0.f);
 	Add(DebugEncounter.Enemies, EFMClass::Archer,   100.f);
@@ -178,6 +180,28 @@ void AFMSimManager::BindSimCallbacks()
 	Sim.OnDefended = [this](uint64_t Id, DefenseKind Kind)
 	{ PendingEvents.Add({ ESimEvt::Defended, Id, (int32)Kind }); };
 
+	// 접촉 교전(§7) — 데미지 숫자만으로는 방패에 막힌 건지 그냥 맞은 건지 알 수 없다
+	Sim.OnContactCounter = [this](uint64_t BlockerId, uint64_t PusherId)
+	{
+		FSimEvent E{ ESimEvt::ContactCounter, BlockerId };
+		E.OtherId = PusherId;
+		PendingEvents.Add(E);
+	};
+
+	Sim.OnEvade = [this](uint64_t Id, uint64_t BlockerId)
+	{
+		FSimEvent E{ ESimEvt::Evade, Id };
+		E.OtherId = BlockerId;
+		PendingEvents.Add(E);
+	};
+
+	Sim.OnStunned = [this](uint64_t Id, float Seconds)
+	{
+		FSimEvent E{ ESimEvt::Stunned, Id };
+		E.Seconds = Seconds;
+		PendingEvents.Add(E);
+	};
+
 	Sim.OnDeath = [this](uint64_t Id)
 	{ PendingEvents.Add({ ESimEvt::Death, Id }); };
 
@@ -210,16 +234,17 @@ void AFMSimManager::DrainSimEvents()
 {
 	for (const FSimEvent& E : PendingEvents)
 	{
-		TObjectPtr<AFMUnit>* Found = UnitActors.Find(E.UnitId);
-		if (!Found || !*Found) continue;
-		AFMUnit* A = Found->Get();
+		// 액터가 없을 수도 있다(표시 액터를 안 만든 유닛) — 팝업·로그만 있는 이벤트는 그래도 흘린다.
+		// 액터가 필요한 연출(Notify*)만 null을 걸러낸다.
+		AFMUnit* A = nullptr;
+		if (TObjectPtr<AFMUnit>* Found = UnitActors.Find(E.UnitId)) A = Found->Get();
 
 		switch (E.Kind)
 		{
-		case ESimEvt::AttackFired: A->NotifyAttackFired();                    break;
+		case ESimEvt::AttackFired: if (A) A->NotifyAttackFired();              break;
 
 		case ESimEvt::Damaged:
-			A->NotifyDamaged(E.bFromBehind, E.bCrit);
+			if (A) A->NotifyDamaged(E.bFromBehind, E.bCrit);
 			ShowHitPopup(E.UnitId, FString::FromInt(FMath::RoundToInt(E.Damage)), E.bCrit);
 			if (bLogEveryHit)
 			{
@@ -233,12 +258,29 @@ void AFMSimManager::DrainSimEvents()
 			if (bLogEveryHit)
 				LogCombat(FString::Printf(TEXT("%s %s"), *UnitLabel(E.UnitId), *DefenseLabel(E.Param)));
 			break;
+		// ── 접촉 교전(§7) — 로그는 bLogEveryHit과 무관하게 항상 남긴다(평타보다 드물고 중요하다)
+		case ESimEvt::ContactCounter:
+			ShowHitPopup(E.UnitId, TEXT("방패!"), false);   // 받아친 쪽 머리 위
+			LogCombat(FString::Printf(TEXT("%s — %s의 돌파를 방패로 받아쳤다"),
+				*UnitLabel(E.UnitId), *UnitLabel(E.OtherId)));
+			break;
+		case ESimEvt::Evade:
+			// "회피!"는 방어 롤(DefenseKind::Dodge)이 이미 쓰는 말이라 일부러 다르게 쓴다
+			ShowHitPopup(E.UnitId, TEXT("물러남!"), false);
+			LogCombat(FString::Printf(TEXT("%s — %s에게 막혀 물러났다"),
+				*UnitLabel(E.UnitId), *UnitLabel(E.OtherId)));
+			break;
+		case ESimEvt::Stunned:
+			ShowHitPopup(E.UnitId, TEXT("기절!"), false);
+			LogCombat(FString::Printf(TEXT("%s 기절 %.1f초"), *UnitLabel(E.UnitId), E.Seconds));
+			break;
+
 		case ESimEvt::Death:
-			A->NotifyDeath();
+			if (A) A->NotifyDeath();
 			LogCombat(FString::Printf(TEXT("%s 쓰러짐"), *UnitLabel(E.UnitId)));
 			break;
 		case ESimEvt::SkillCast:
-			A->NotifySkillCast(E.Param);
+			if (A) A->NotifySkillCast(E.Param);
 			if (E.Radius > 0.f) DrawSkillBlast(E.Pos, E.Radius);   // 범위 마법이 터진 자리
 			LogCombat(FString::Printf(TEXT("%s — %s"), *UnitLabel(E.UnitId), *SkillLabel(E.Param)));
 			break;
@@ -341,7 +383,9 @@ void AFMSimManager::BlockAvatarAtLedges(float PrevX, float PrevY)
 		const int32 Steps = FMath::Max(1, FMath::CeilToInt(Dist / ProbeSpacing));
 		const float Allow = MaxStepUpHeight + (Dist / Steps) * SlopeTan;
 
-		float RefZ = FootZ;                                   // 공중이면 발 높이 기준 (점프로 턱을 넘는 경우)
+		// 공중이면 발 높이 기준 — 점프로 턱을 넘는 경우. 떠오른 만큼 턱 허용치가 올라간다.
+		// (공중 궤적은 DriveAvatarInAir가 이미 깔아 뒀다 — 이 판정보다 먼저 돌아야 한다)
+		float RefZ = FootZ;
 		for (int32 i = 1; i <= Steps; ++i)
 		{
 			const float T = (float)i / Steps;
@@ -360,6 +404,35 @@ void AFMSimManager::BlockAvatarAtLedges(float PrevX, float PrevY)
 	else                            { Av->pos.x = PrevX; Av->pos.y = PrevY; }
 }
 
+void AFMSimManager::DriveAvatarInAir(float DeltaSeconds, float PrevX, float PrevY, float PrevProgDist, float PrevStuckTimer)
+{
+	Unit* Av = Sim.GetUnit(AvatarUnitId);
+	TObjectPtr<AFMUnit>* Found = UnitActors.Find(AvatarUnitId);
+	AFMUnit* A = Found ? Found->Get() : nullptr;
+
+	// 점프로 뜬 동안만 — 작은 턱에서 걸어 나가는 것(bJumped=false)까지 건드리면
+	// 울퉁불퉁한 지형을 달릴 때 한두 프레임씩 끊겨 보인다 (그래서 IsInAir가 아니라 IsJumping)
+	if (!Av || !Av->alive || !A || !A->IsJumping()) return;
+
+	// Sim이 이번 틱에 계산한 이동을 버리고, 뛰어오른 순간의 속도로 날아간다.
+	// → 공중에서는 조종이 안 된다. 서서 뛰면 제자리에 떴다 내려오고(발이 땅에 닿아야 이동),
+	//   달려가다 뛰면 그 방향으로 계속 나아가 턱을 넘는다(턱 판정은 BlockAvatarAtLedges가
+	//   발 높이 기준으로 하므로, 떠오른 만큼 높은 턱까지 들어갈 수 있다).
+	// 체공 중에 들어온 새 이동 명령은 지워지지 않는다 — 궤적만 안 바뀌고 착지한 뒤부터 듣는다.
+	//
+	// 속도는 **착지할 때까지** 그대로 먹인다. 목적지까지의 남은 거리로 자르면 턱에서 뛰어내릴 때
+	// (체공이 길어 거리를 금방 소진) 공중에서 뚝 멈춘 뒤 수직으로 떨어진다. 지나쳐 날아가는 건
+	// Sim이 지나가는 길에 이동 명령을 완료 처리하므로 착지 후 되돌아오지도 않는다.
+	Av->pos.x = PrevX + (float)AvatarJumpVel.X * DeltaSeconds;
+	Av->pos.y = PrevY + (float)AvatarJumpVel.Y * DeltaSeconds;
+	Av->facing = AvatarJumpFacing;   // 공중에서 새 클릭을 따라 몸만 돌아가지 않게
+
+	// '못 나아갔다' 누적도 되돌린다 — 안 하면 제자리 점프의 체공 시간이 그대로 쌓여서,
+	// 점프를 연달아 누르면 Sim이 이동 불가로 보고(STUCK_GIVEUP) 명령을 버린다
+	Av->moveProgDist   = PrevProgDist;
+	Av->moveStuckTimer = PrevStuckTimer;
+}
+
 bool AFMSimManager::JumpAvatar()
 {
 	const Unit* Av = Sim.GetUnit(AvatarUnitId);
@@ -367,7 +440,24 @@ bool AFMSimManager::JumpAvatar()
 
 	TObjectPtr<AFMUnit>* Found = UnitActors.Find(AvatarUnitId);
 	AFMUnit* A = Found ? Found->Get() : nullptr;
-	return A && A->StartJump();
+	if (!A || !A->StartJump()) return false;
+
+	// 뛰어오르는 순간의 진행 방향·속도를 기억한다 — 체공 중엔 이것만으로 움직인다(DriveAvatarInAir).
+	// '실제로 움직인 양'이 아니라 '가려던 방향'을 쓴다: 턱에 막혀 제자리에서 비비는 중에 뛰는 게
+	// 바로 점프로 턱을 넘는 상황인데, 그때 실제 이동량은 0이라 관성으로 삼을 게 없다.
+	AvatarJumpVel    = FVector2D::ZeroVector;
+	AvatarJumpFacing = Av->facing;
+
+	if (Av->executing && Av->current.type == CommandType::Move
+		&& Av->curWaypoint < (int32)Av->current.waypoints.size())
+	{
+		const Vec3& T = Av->current.waypoints[Av->curWaypoint];
+		const FVector2D To(T.x - Av->pos.x, T.y - Av->pos.y);
+		const float Dist = (float)To.Size();
+		if (Dist > KINDA_SMALL_NUMBER)
+			AvatarJumpVel = (To / Dist) * Av->moveSpeed;
+	}
+	return true;
 }
 
 void AFMSimManager::ReturnToWorldMap()
@@ -499,6 +589,15 @@ void AFMSimManager::StartEncounter(const FFMEncounterDef& Def, const FVector& Ce
 
 	for (const FFMUnitSpawn& S : Def.Enemies)
 		CombatUnitIds.Add(SpawnSimUnit(S.UnitClass, ENEMY_COMMANDER_ID, Faction::Hostile, Place(EnemyBase, -Fwd, S)));
+
+	// 양 진영이 서로를 보고 선다. Unit의 기본 facing은 월드 +X라서 조우 방향에 따라
+	// 한쪽이 등을 보인 채 전투가 시작된다 — 후면 크리(방어 무시 + 2배)를 공짜로 내주고,
+	// 등 뒤의 적은 알아채지 못하므로(GuardBrain) 가만히 서서 맞는다.
+	const Vec3 FaceAlly { (float) Fwd.X, (float) Fwd.Y, 0.f };
+	const Vec3 FaceEnemy{ (float)-Fwd.X, (float)-Fwd.Y, 0.f };
+	for (const uint64 Id : CombatUnitIds)
+		if (Unit* U = Sim.GetUnit(Id))
+			U->facing = (U->faction == Faction::Player) ? FaceAlly : FaceEnemy;
 
 	SetCombatActive(true);
 
@@ -684,13 +783,21 @@ void AFMSimManager::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	// 턱 판정용 — Sim이 아바타를 옮기기 전 위치
+	// 턱 판정·공중 정지용 — Sim이 아바타를 옮기기 전 상태
 	const Unit* AvBefore = Sim.GetUnit(AvatarUnitId);
 	const float AvPrevX = AvBefore ? AvBefore->pos.x : 0.f;
 	const float AvPrevY = AvBefore ? AvBefore->pos.y : 0.f;
+	const float AvPrevProg  = AvBefore ? AvBefore->moveProgDist   : -1.f;
+	const float AvPrevStuck = AvBefore ? AvBefore->moveStuckTimer : 0.f;
 
 	Sim.Tick(DeltaSeconds);			// Sim 한 스텝 진행
-	if (AvBefore) BlockAvatarAtLedges(AvPrevX, AvPrevY);
+	if (AvBefore)
+	{
+		// 공중 궤적을 먼저 깔고 → 그 자리에 들어갈 수 있나(턱)를 본다. 순서가 바뀌면
+		// Sim이 계산한 지상 이동으로 턱 판정을 하게 돼서 점프로 턱을 넘지 못한다
+		DriveAvatarInAir(DeltaSeconds, AvPrevX, AvPrevY, AvPrevProg, AvPrevStuck);
+		BlockAvatarAtLedges(AvPrevX, AvPrevY);
+	}
 	DrainSimEvents();
 	CheckCombatResolution();   // 이벤트 소진 뒤에 — 액터를 파괴하기 전에 알림이 먼저 나가야 한다
 	// HP/MP 바를 카메라 쪽으로 세워 두기 위한 기준 축 (빌보드).
@@ -743,7 +850,6 @@ void AFMSimManager::Tick(float DeltaSeconds)
 			{
 				TurnReadyLast.Add(Pair.first);
 				TurnReadyQueue.Add(Pair.first);
-				UE_LOG(LogTemp, Warning, TEXT("[FM][DBG] TurnReady 알림 id=%llu"), Pair.first);
 			}
 			else if (!bNotify && bWasNotify)
 				TurnReadyLast.Remove(Pair.first);
@@ -856,9 +962,6 @@ void AFMSimManager::HandleClick(const FVector& WorldPos)
 {
 	const uint64 Prev = SelectedUnitId;
 	const uint64 Hit = FindUnitNear(WorldPos, 50.f);
-
-	UE_LOG(LogTemp, Warning, TEXT("[FM][DBG] HandleClick hit=%llu prev=%llu"), Hit, Prev);
-
 	if (Hit == 0) return;
 
 	SelectedUnitId = Hit;
@@ -1241,10 +1344,7 @@ void AFMSimManager::CastSkill(int32 SkillType, uint64 TargetId)
 	c.skillId = (uint32)SkillType;   // Sim SkillType 값
 	c.targetId = TargetId;           // 대상(공격=적, 힐=아군, 자기강화=자신)
 
-	const CommandResult R = Sim.IssueCommand(SelectedUnitId, c, false);
-	if (const Unit* U = Sim.GetUnit(SelectedUnitId))
-		UE_LOG(LogTemp, Warning, TEXT("[FM][DBG] CastSkill unit=%llu skill=%d target=%llu result=%d mp=%.1f"),
-			SelectedUnitId, SkillType, TargetId, (int32)R, U->mp);
+	Sim.IssueCommand(SelectedUnitId, c, false);
 
 	SelectedUnitId = 0;
 	bTargeting = false;
@@ -1254,8 +1354,6 @@ void AFMSimManager::CastSkill(int32 SkillType, uint64 TargetId)
 bool AFMSimManager::ActivateItem(int32 ItemId)
 {
 	const ItemDef Def = GetItemDef((uint32)ItemId);
-	UE_LOG(LogTemp, Warning, TEXT("[FM][DBG] ActivateItem id=%d cat=%d sel=%llu"),
-		ItemId, (int32)Def.category, SelectedUnitId);
 	switch (Def.category)
 	{
 	case ItemCategory::Consumable: return UseConsumable(ItemId);   // 지금 코드 그대로 옮김

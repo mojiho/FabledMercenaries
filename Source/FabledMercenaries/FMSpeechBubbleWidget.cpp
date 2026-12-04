@@ -204,10 +204,15 @@ bool UFMSpeechBubbleWidget::ResolveSpeaker(const FString& Sender, FVector& OutHe
 
 	if (!bShowInCombat && Mgr->IsInCombat()) return false;
 
-	// ── 지금은 사람이 하나뿐이라 '내 아바타'만 찾는다 ──
-	// 서버가 붙으면 여기서 이름으로 액터를 찾아 돌려주면 되고, 그리는 쪽은 그대로다.
 	const UFMChatSubsystem* C = Chat();
-	if (C && !Sender.IsEmpty() && Sender != C->PlayerName) return false;
+
+	// ① 등록된 말하는 주체 — NPC(AFMNpc)가 BeginPlay에서 자기 이름으로 등록해 둔다.
+	//    서버가 붙으면 다른 플레이어의 아바타도 같은 길로 들어온다(여기는 손댈 필요 없다).
+	if (C && C->FindSpeakerHead(Sender, OutHeadPos)) return true;
+
+	// ② 내 아바타 — 위치 권위가 Sim이라 등록부가 아니라 SimManager에게 직접 묻는다.
+	//    이름이 비어 있는 말(시스템·전투 로그)은 풍선을 띄우지 않는다.
+	if (!C || Sender.IsEmpty() || Sender != C->PlayerName) return false;
 
 	FVector Feet;
 	if (!Mgr->GetAvatarWorldPos(Feet)) return false;   // 아바타가 없는 맵·상태

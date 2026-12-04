@@ -110,11 +110,33 @@ public:
 	float TurnRatio() const { return (turnMax > 0.f) ? (turnGauge / turnMax) : 1.f; }
 	bool defendStance = false;                 // 방어 태세 중(방어 스킬 시전 중)
 
+	// --- 접촉 교전 (combat_class_design.md §7) ---
+	// 방어 태세와 부딪혀 반격을 받은 뒤의 쿨다운(초). 0보다 크면 또 반격당하지 않는다.
+	// 이게 없으면 스턴이 풀리고 다시 달려드는 사이클마다 반격이 들어와, 가만히 서 있는
+	// 방패가 지속 공격기가 된다 — 쿨다운이 이 규칙의 밸런스 레버다.
+	float contactCd = 0.f;
+
+	// 싸움을 '알아챘나'. 등 뒤에서 걸어온 싸움은 보이지 않으므로(GuardBrain) 한 대 맞아야
+	// 대응이 시작된다 — 그 한 대가 이걸 켠다(ResolveHit). 정면은 이 값과 무관하게 즉시 대응한다.
+	// 한 번 켜지면 안 꺼진다: 싸움에 들어간 유닛이 등 뒤를 다시 '못 보게' 될 이유가 없다.
+	// (전투가 끝나면 유닛을 필드에서 내리므로 리셋 지점도 따로 필요 없다)
+	bool alerted = false;
+
+	// --- 회피로 물러나는 중 (TryAssassinEvade → DriveEvadeRetreat) ---
+	// 한 틱에 목표 지점으로 옮기면 순간이동으로 보인다 → 몇 프레임에 걸쳐 밀어낸다.
+	// evadeRemaining > 0인 동안만 유효하고, 새 명령이 들어오면 명령이 이긴다(물러나기를 버린다).
+	Vec3  evadeDir;                 // 물러나는 방향(정규화)
+	Vec3  evadeFaceAfter;           // 다 물러난 뒤 바라볼 방향 — 막은 놈 쪽으로 돌아선다
+	float evadeRemaining = 0.f;     // 남은 거리(cm)
+
 	// 표현(애니)용 파생 상태 — Sim은 애니를 모르고 상태만 노출
 	ActionState GetActionState() const
 	{
 		if (!alive)              return ActionState::Dead;
 		if (stunRemaining > 0.f) return ActionState::Stunned;
+		// 명령 없이도 움직이는 유일한 경우 — 회피로 물러나는 중. 서 있는 자세로 미끄러지지 않게
+		// 이동으로 보고한다(물러나는 방향을 보고 달린다)
+		if (evadeRemaining > 0.f) return ActionState::Moving;
 		if (!executing)          return ActionState::Idle;
 		switch (current.type)
 		{

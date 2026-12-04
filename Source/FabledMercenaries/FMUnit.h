@@ -87,11 +87,13 @@ public:
 	// Sim은 높이를 모르고 매 프레임 지면 위치만 준다. 화면 높이(발 높이)는 여기서 중력으로 따로 굴린다.
 	// 점프 = 위로 초속을 주고 공중 상태로, 턱에서 걸어 나감 = 초속 0으로 공중 상태로 — 둘 다 같은 낙하 처리.
 	// 발 높이(GetFootZ)는 SimManager가 '턱을 오를 수 있나' 판정에 쓴다 → 높은 턱은 점프해야 오른다.
+	// 체공 중 수평 이동은 SimManager가 따로 쥔다(`DriveAvatarInAir`): 뛰어오른 순간의 방향·속도로만
+	// 날아가고 공중 조종은 없다 — 서서 뛰면 제자리, 달리다 뛰면 그 방향으로 턱을 넘는다.
 
 	/** 점프 동작 — AnimBP의 DefaultSlot으로 재생. 비우면 몸만 떠오른다 */
 	UPROPERTY(EditAnywhere, Category="Anim") TObjectPtr<UAnimSequenceBase> JumpAnim;
 
-	/** 점프 최고 높이(cm) — 이 높이 + 턱 오르기 허용치(SimManager MaxStepUpHeight)까지의 턱을 넘을 수 있다 */
+	/** 점프 최고 높이(cm) — 이 높이 + 턱 오르기 허용치(SimManager `MaxStepUpHeight`)까지의 턱을 넘을 수 있다 */
 	UPROPERTY(EditAnywhere, Category="Jump") float JumpHeight = 120.f;
 
 	/** 중력(cm/s²) — 점프·낙하 공통. 탑뷰에서 둥둥 떠 보이지 않게 실제(980)보다 세게 */
@@ -218,7 +220,9 @@ private:
 	bool  bJumped = false;                   // 공중에 뜬 이유가 점프인가 (낙하 모션 대신 점프 모션 유지)
 	float VertVel = 0.f;                     // 수직 속도(cm/s, 위가 +)
 	float AirTime = 0.f;
+	float JumpAnimEnd = 0.f;                  // 점프 동작이 끝나는 체공 시각 — 넘기면 낙하 루프로
 	TWeakObjectPtr<UAnimMontage> FallMontage; // 재생 중인 낙하 루프 — 착지 때 멈춘다
+	TWeakObjectPtr<UAnimMontage> JumpMontage; // 재생 중인 점프 동작 — 착지 때 멈춘다
 	
 	virtual void BeginPlay() override;
 	

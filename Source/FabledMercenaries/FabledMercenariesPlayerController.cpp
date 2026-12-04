@@ -22,6 +22,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "FMChatWidget.h"
 #include "FMChatSubsystem.h"
+#include "FMNpc.h"
 #include "FMDamagePopupWidget.h"
 #include "FMSpeechBubbleWidget.h"
 #include "Engine/GameInstance.h"
@@ -90,23 +91,42 @@ void AFabledMercenariesPlayerController::ClearModalUI()
 	ApplyBaseInputMode();
 }
 
-void AFabledMercenariesPlayerController::ApplyBaseInputMode()
+bool AFabledMercenariesPlayerController::IsModalOnScreen() const
 {
-	// 숨겨지거나 화면에서 내려간 모달은 없는 것으로 본다 — 닫으면서 ClearModalUI를 빼먹어도
-	// 입력이 UI Only에 영영 갇히지 않게
 	UWidget* Modal = ModalWidget.Get();
-	if (Modal && Modal->IsVisible())
+	if (!Modal) return false;
+
+	// IsVisible()만으로는 부족하다 — 그건 위젯 자신의 visibility 값만 본다.
+	// RemoveFromParent()는 슬레이트 부모만 떼고 visibility는 그대로 두므로,
+	// 화면에서 내린 위젯도 IsVisible()는 계속 true다. 그 상태로 UI Only를 걸면
+	// 보이지도 않는 위젯에 포커스가 묶여 입력이 영영 갇힌다.
+	// 부모가 붙어 있나까지 봐야 한다 — 엔진도 UWidget::RemoveFromParent()에서 같은 판정을 쓴다
+	const TSharedPtr<SWidget> Safe = Modal->GetCachedWidget();
+	return Safe.IsValid() && Safe->GetParentWidget().IsValid() && Modal->IsVisible();
+}
+
+void AFabledMercenariesPlayerController::ApplyBaseInputMode(UWidget* FocusWidget)
+{
+	// 화면에서 내려갔거나 숨겨진 모달은 없는 것으로 본다 — 닫으면서 ClearModalUI를 빼먹어도
+	// 입력이 UI Only에 갇히지 않게
+	if (IsModalOnScreen())
 	{
+		// 포커스를 넘겨받은 위젯이 있으면 그쪽(채팅 입력창 등).
+		// 모드는 UI Only 그대로 둔다 — 모달이 떠 있는 동안 게임 조작은 계속 막혀야 한다
+		UWidget* Focus = FocusWidget ? FocusWidget : ModalWidget.Get();
+
 		FInputModeUIOnly Mode;
-		Mode.SetWidgetToFocus(Modal->TakeWidget());
+		Mode.SetWidgetToFocus(Focus->TakeWidget());
 		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 		SetInputMode(Mode);
 	}
 	else
 	{
-		ModalWidget.Reset();
-
+		// 등록은 지우지 않는다. 매번 IsModalOnScreen()으로 다시 보므로 남아 있어도 입력을 가두지 않고,
+		// 여기서 지우면 AddToViewport 전에 SetModalUI를 부른 경우 등록이 조용히 날아간다.
+		// 진짜 해제는 ClearModalUI가 하고, 위젯이 파괴되면 약참조가 알아서 끊는다
 		FInputModeGameAndUI Mode;
+		if (FocusWidget) Mode.SetWidgetToFocus(FocusWidget->TakeWidget());
 		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 		Mode.SetHideCursorDuringCapture(false);
 		SetInputMode(Mode);
@@ -258,8 +278,6 @@ void AFabledMercenariesPlayerController::OnClickCommand()
 		{
 			// 유닛 지정 — 진영 필터에 맞는 유닛만
 			uint64 Target = Mgr->FindUnitNearFiltered(Hit.Location, 60.f, PendingTargetFilter);
-			UE_LOG(LogTemp, Warning, TEXT("[FM][DBG] SkillClick target=%llu skill=%d filter=%d"),
-				Target, PendingSkillType, PendingTargetFilter);
 			if (Target != 0)
 				Mgr->CastSkill(PendingSkillType, Target);
 			else
@@ -280,6 +298,11 @@ void AFabledMercenariesPlayerController::OnClickCommand()
 	// 월드맵 + 탐험맵(전투 밖): 아바타를 클릭 지점으로 직접 이동. 전투 중에만 유닛 선택/지휘로 넘어간다
 	if (Mgr->bIsWorldMap || !Mgr->IsInCombat())
 	{
+		// NPC를 클릭했으면 말을 건다. 반경 밖이면 TryTalk이 거절하고 아래 이동으로 흘러간다 —
+		// 멀리서 클릭하면 그쪽으로 걸어가고, 도착해서 다시 클릭하면 말이 걸린다.
+		if (AFMNpc* Npc = Cast<AFMNpc>(Hit.GetActor()))
+			if (Npc->TryTalk()) return;
+
 		Mgr->IssueMoveCommand(Mgr->GetAvatarUnitId(), Hit.Location);
 		bWorldDragMove     = true;          // 누르고 있는 동안 PlayerTick이 목적지를 계속 갱신
 		WorldDragTimer     = 0.f;
@@ -296,8 +319,6 @@ void AFabledMercenariesPlayerController::ChooseSkill(int32 SkillType)
 	if (!Mgr) return;
 	
 	const FSkillInfo Info = Mgr->FindSkillInfo(SkillType);
-	UE_LOG(LogTemp, Warning, TEXT("[FM][DBG] ChooseSkill req=%d found=%d mode=%d filter=%d"),
-		SkillType, Info.SkillType, Info.TargetMode, Info.TargetFilter);
 	if (Info.SkillType == 0) return;		// 스킬 타입 에러
 	if (!Info.bCanCast) return;				// MP 부족 / 쿨다운 중 (버튼도 비활성이지만 이중 방어)
 	

@@ -133,9 +133,17 @@ void UFMChatWidget::FocusInputBox()
 {
 	if (!InputBox) return;
 
-	// 게임 조작을 살려 둔 채로 텍스트 상자에만 키보드를 보낸다 (MMO식 — 입력 중에도 클릭은 먹는다).
-	// 대화창 같은 게 입력 모드를 UI Only로 바꿔 놨더라도 여기서 되돌려 놓는다
-	if (APlayerController* PC = GetOwningPlayer())
+	// 입력 모드는 컨트롤러가 정하고, 우리는 '포커스는 이 칸으로'만 요청한다.
+	// 모달이 없으면 Game+UI — 게임 조작을 살려 둔 채 텍스트 상자에만 키보드를 보낸다(MMO식).
+	// 모달(대화창)이 떠 있으면 UI Only가 유지된다 — 입력은 되지만 게임 조작은 계속 막힌다.
+	//
+	// 여기서 Game+UI를 직접 걸면 안 된다. 채팅은 슬레이트 입력 프리프로세서로 Enter를 잡아서
+	// UI Only 중에도 열리기 때문에, 직접 걸면 대화창이 떠 있는데 WASD와 클릭이 되살아난다
+	if (AFabledMercenariesPlayerController* FMPC = Cast<AFabledMercenariesPlayerController>(GetOwningPlayer()))
+	{
+		FMPC->ApplyBaseInputMode(InputBox);
+	}
+	else if (APlayerController* PC = GetOwningPlayer())
 	{
 		FInputModeGameAndUI Mode;
 		Mode.SetWidgetToFocus(InputBox->TakeWidget());

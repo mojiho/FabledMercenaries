@@ -1,5 +1,6 @@
 #include "FMChatSubsystem.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 
 void UFMChatSubsystem::Post(EFMChatChannel Channel, const FString& Sender, const FString& Text)
 {
@@ -72,6 +73,37 @@ bool UFMChatSubsystem::HandleCommand(const FString& Line)
 	}
 
 	PostSystem(FString::Printf(TEXT("모르는 명령입니다: %s  (/help)"), *Cmd));
+	return true;
+}
+
+void UFMChatSubsystem::RegisterSpeaker(const FString& Name, AActor* Actor, float HeadOffsetCm)
+{
+	if (Name.IsEmpty() || !Actor) return;
+
+	FFMSpeaker S;
+	S.Actor      = Actor;
+	S.HeadOffset = HeadOffsetCm;
+	Speakers.Add(Name, S);   // 같은 이름은 덮어쓴다 — 레벨을 다시 열면 새 액터가 들어온다
+}
+
+void UFMChatSubsystem::UnregisterSpeakerActor(const AActor* Actor)
+{
+	if (!Actor) return;
+
+	// 이름이 아니라 액터로 지운다 — 등록한 뒤 이름이 바뀌어도 확실히 빠진다
+	for (auto It = Speakers.CreateIterator(); It; ++It)
+		if (It->Value.Actor.Get() == Actor) It.RemoveCurrent();
+}
+
+bool UFMChatSubsystem::FindSpeakerHead(const FString& Name, FVector& OutHeadPos) const
+{
+	const FFMSpeaker* S = Speakers.Find(Name);
+	if (!S) return false;
+
+	const AActor* A = S->Actor.Get();
+	if (!A) return false;   // 레벨이 바뀌어 사라졌다 — 다음 등록을 기다린다
+
+	OutHeadPos = A->GetActorLocation() + FVector(0.f, 0.f, S->HeadOffset);
 	return true;
 }
 

@@ -166,18 +166,10 @@ float AFM_CameraPawn::ComputeRequiredArm(const TArray<FVector>& Points) const
 
 bool AFM_CameraPawn::TryExpandToInclude(const TArray<FVector>& Points)
 {
-	if (ExpandState != EExpandState::Idle || CooldownLeft > 0.f)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("[FM][DBG] Expand 거절: 쿨다운 %.2f초 남음"), CooldownLeft);
-		return false;
-	}
+	if (ExpandState != EExpandState::Idle || CooldownLeft > 0.f) return false;
 
 	const float Need = ComputeRequiredArm(Points);
 	const float Cur  = CameraBoom->TargetArmLength;
-
-	UE_LOG(LogTemp, Warning, TEXT("[FM][DBG] Expand 요청: 점 %d개, 필요 붐 %.0f, 현재 %.0f, 상한 %.0f"),
-		Points.Num(), Need, Cur, ExpandArmMax);
-
 	if (Need <= Cur) return false;   // 이미 화면 안 — 패스
 
 	// ExpandArmMax로도 다 담지 못하면 갈 수 있는 데까지만 간다. 그냥 버리면 '멀리 있는

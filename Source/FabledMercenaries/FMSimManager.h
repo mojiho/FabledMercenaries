@@ -6,7 +6,8 @@
 #include "FMItemTypes.h"
 #include "FMSimManager.generated.h"
 
-enum class ESimEvt : uint8 {AttackFired, Damaged, Defended, Death, SkillCast, CmdComplete};
+enum class ESimEvt : uint8 {AttackFired, Damaged, Defended, Death, SkillCast, CmdComplete,
+                            ContactCounter, Evade, Stunned};
 
 struct FSimEvent
 {
@@ -23,6 +24,12 @@ struct FSimEvent
 
 	/** Damaged: 실제로 깎인 피해량 (방어·크리 배율 적용 후) */
 	float Damage = 0.f;
+
+	/** ContactCounter/Evade: 상대편 유닛(받아친 쪽에게는 밀고 들어온 놈, 물러난 쪽에게는 막은 놈) */
+	uint64 OtherId = 0;
+
+	/** Stunned: 걸린 시간(초) */
+	float Seconds = 0.f;
 };
 
 /**
@@ -318,6 +325,17 @@ private:
 
 	/** 이번 틱에 아바타가 너무 높은 턱으로 들어갔으면 되돌린다 (축별로 다시 시도해 턱을 따라 미끄러지게) */
 	void BlockAvatarAtLedges(float PrevX, float PrevY);
+
+	/**
+	 * 점프 중이면 Sim의 이동을 버리고 뛰어오른 순간의 속도로만 움직인다 — 공중 조종 없음.
+	 * 서서 뛰면 제자리(발이 땅에 닿아야 이동), 달리다 뛰면 그 방향으로 날아가 턱을 넘는다.
+	 */
+	void DriveAvatarInAir(float DeltaSeconds, float PrevX, float PrevY, float PrevProgDist, float PrevStuckTimer);
+
+	// 뛰어오른 순간에 고정되는 공중 궤적 (JumpAvatar가 채우고 DriveAvatarInAir가 쓴다).
+	// 착지할 때까지 그대로 유지된다 — 중간에 줄이면 공중에서 멈춘 뒤 수직으로 떨어진다.
+	FVector2D AvatarJumpVel = FVector2D::ZeroVector;   // cm/s, 0 = 제자리 점프
+	Vec3      AvatarJumpFacing{ 1.f, 0.f, 0.f };       // 체공 중 고정할 방향
 	CombatSim Sim;
 	/**
 	 * 전투 밖 데이터(인벤토리 등)는 UFMGameInstance가 소유한다 — 레벨을 넘어가도 살아남게.
