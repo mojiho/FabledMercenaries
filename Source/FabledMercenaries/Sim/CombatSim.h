@@ -62,6 +62,15 @@ public:	// 등록 — brain 기본 null(=사람 조종). AI면 구체 Brain을 m
 	/** 행동 불가에 걸렸다(초). 접촉 반격·돌진 충돌 양쪽에서 온다 */
 	std::function<void(uint64_t unitId, float seconds)>             OnStunned;
 
+	/**
+	 * 이동 중 맞아 밀려났다(§4) — seconds는 밀리는 데 걸리는 시간, bFromBehind는 맞은 방향.
+	 *
+	 * 화면 쪽은 이걸 받아 **피격 모션**을 재생한다. 애니 상태(`GetActionState`)로는 안 되는데,
+	 * 밀리는 동안은 '이동'으로 보고하기 때문이다(암살자 회피와 같은 상태를 쓴다 — 거기선
+	 * 물러나는 방향을 보고 달리는 게 맞다). 피격 모션은 슬롯 몬타주로 애님 그래프를 덮는다.
+	 */
+	std::function<void(uint64_t unitId, float seconds, bool bFromBehind)> OnKnockback;
+
 	// ---------- 지형 ----------
 
 	/**
@@ -98,6 +107,18 @@ public:	// 등록 — brain 기본 null(=사람 조종). AI면 구체 Brain을 m
 	 * public인 이유: Brain도 '등 뒤에서 걸어온 싸움'을 같은 기준으로 봐야 한다(GuardBrain).
 	 */
 	static bool IsBehindTarget(const Vec3& fromPos, const Unit& target);
+
+	/** 근접은 어차피 붙어야 한다 — 사거리가 이보다 긴 유닛을 '원거리'로 본다(근접 120 / 힐러 500 / 마법사 600 / 궁수 700) */
+	static constexpr float RANGED_MIN_RANGE = 250.f;
+
+	/**
+	 * '원거리 유닛'인가 — 제자리에서 멀리 때릴 수 있는 쪽.
+	 *
+	 * ⚠️ `Unit::ranged`(투사체를 날리고 조준이 필요한가)와 **다르다**: 마법사는 `ranged = false`인데
+	 * 사거리가 600이고, 힐러도 500이다. 그래서 '원거리냐'를 플래그로 물으면 안 된다.
+	 * 자동 반격 금지(`GuardBrain`)와 사격 자리 찾기가 같은 선을 봐야 하므로 정의를 여기 하나로 둔다.
+	 */
+	static bool IsRangedUnit(const Unit& u) { return u.attackRange >= RANGED_MIN_RANGE; }
 
 	const std::vector<Projectile>& Projectiles() const { return _projectiles; }  // 발사체(화살/투사체) 목록
 
@@ -192,13 +213,6 @@ private:
 	 */
 	void TryAssassinEvade(Unit& assassin, Unit& blocker);
 
-	/**
-	 * 회피로 물러나는 중인 유닛을 **몇 프레임에 걸쳐** 민다(`Unit::evadeRemaining`).
-	 * TryAssassinEvade가 방향·거리만 심고, 실제 이동은 여기서 나눠 한다 — 한 틱에 옮기면
-	 * 순간이동으로 보인다. 벽에 막히면 그 자리에서 끝내고, 새 명령이 들어오면 명령이 이긴다.
-	 */
-	void DriveEvadeRetreat(float dt);
-
 	/** 예약까지 비우고 선다 — '명령 취소'(§7 상급). 해제(ReleaseCommand)와 달리 큐를 남기지 않는다 */
 	static void CancelAndStop(Unit& u);
 
@@ -226,6 +240,23 @@ private:
 	// 올리면 튕기듯 빠지고, 1보다 낮추면 평소 달리기보다 느려 '물러난다'로 안 읽힌다
 	static constexpr float EVADE_SPEED_MULT = 1.5f;
 
+	// 이동 중 피격 넉백 — 밀리는 거리(cm)와 속도(cm/s).
+	// 사거리에서 파생시키지 않는다: 궁수(700)에게 맞을 때 700cm를 날아가게 된다.
+	// 거리는 몸 반경합(전사끼리 68)보다 충분히 커야 '맞고 튕겨 나갔다'로 읽히고,
+	// 속도는 회피(이속×1.5 = 540)보다 빨라야 맞은 느낌이 난다 — 둘을 같이 보고 조절할 것.
+	// 2026-12-07 플레이 판단으로 100 → **200**(한 걸음은 너무 짧았다). 900이면 60프레임에서
+	// 한 틱 15cm, 200cm를 13프레임(0.22초)에 간다 — 근접 사거리 120보다 멀리 떨어진다.
+	static constexpr float KNOCKBACK_DIST  = 200.f;
+	static constexpr float KNOCKBACK_SPEED = 900.f;
+
+	/**
+	 * 넉백 끝 자리는 때린 놈의 `attackRange × 이 배수` 밖이어야 한다(암살자 회피의
+	 * `EVADE_RANGE_MARGIN`과 같은 역할 — 경계에 딱 서면 한 걸음에 다시 사거리 안이다).
+	 * 고정 거리(200)로 모자랄 때만 거리를 늘리며, 최대 `KNOCKBACK_DIST × 2`까지만 늘린다 —
+	 * 사거리가 긴 근접 유닛이 생기면 한 대에 화면 밖으로 날아가지 않게.
+	 */
+	static constexpr float KNOCKBACK_RANGE_MARGIN = 1.15f;
+	
 	/**
 	 * 방어 태세의 근거가 되는 액티브 방어 스킬. 없으면 null.
 	 *
@@ -251,16 +282,79 @@ private:
 	static constexpr float STUCK_PROGRESS = 0.3f;   // 한 걸음의 이 비율도 못 줄였으면 '못 나아갔다'
 	static constexpr float PROJ_HIT_MIN   = 30.f;   // 발사체 피격 반경의 하한 (몸이 얇아도 이만큼은 맞는다)
 
-	// 사격 자리 찾기 — 근접은 어차피 붙어야 하므로 사거리가 이보다 긴 유닛만 쓴다
-	static constexpr float VANTAGE_MIN_RANGE = 250.f;
-	static constexpr float VANTAGE_INTERVAL  = 0.4f;  // 재탐색 간격(초)
+	static constexpr float VANTAGE_INTERVAL  = 0.4f;  // 사격 자리 재탐색 간격(초)
 	static constexpr int   VANTAGE_MAX_RING  = 10;    // 자기 칸에서 이 칸 수까지만 (10칸 = 500cm)
 
 	// 밀어내기용 스크래치 — 매 틱 할당하지 않게 멤버로 들고 있는다
 	std::vector<Unit*> _pushList;
 	std::vector<Vec3>  _pushDelta;
 
-	bool ResolveHit(Unit& target, const Vec3& fromPos, float damage);		// 피격 처리. 방어/크리 판정, HP 감소, 사망 처리. true=살아있음, false=사망
+	/**
+	 * 피격 처리 — 방어/크리 판정, HP 감소, 사망 처리. @return **true면 이 피격으로 죽었다**.
+	 *
+	 * @param bMovingHitRule '이동 중 피격' 규칙(§4)을 적용할지 — 크리 배율 **과** 넉백·정지가
+	 *        이 한 플래그에 같이 묶인다(사용자 규칙이 "크리 맞고 밀리고 멈춘다" 한 덩어리다).
+	 *        기본값 false — 근접 평타만 true로 부른다:
+	 *        - 투사체·범위 피해까지 켜면 화살 한 발, 메테오 한 방에 진형 전체의 이동이 끊긴다.
+	 *        - 방패 반격은 **밀고 들어온 쪽이 정의상 이동 중**이라, 켜면 반격이 항상 크리가 되어
+	 *          §7에서 튜닝한 0.5배(9)가 조용히 18로 둔갑한다. 넉백도 안 건다(스턴·해제가 이미 걸린다).
+	 * @param attackerId 때린 유닛의 id(모르면 0 — 투사체·범위 피해). **안전장치**: 맞은 쪽이
+	 *        지금 이 공격자를 노리고 있으면(`current.targetId == attackerId`) 이동 중 피격 규칙을
+	 *        적용하지 않는다 — 치려던 상대에게 밀려나면 교전이 영원히 성립하지 않는다
+	 *        (암살자 회피의 '노리던 대상 예외'(§7)와 같은 취지).
+	 */
+	bool ResolveHit(Unit& target, const Vec3& fromPos, float damage,
+		bool bMovingHitRule = false, uint64_t attackerId = 0);
+	
+	/**
+	* 밀려나는 중인 유닛을 **몇 프레임에 걸쳐** 민다(`Unit::pushRemaining`).
+	* 심는 쪽은 방향·거리·속도만 두고, 실제 이동은 여기서 나눠 한다 — 한 틱에 옮기면 순간이동으로 보인다.
+	* 벽에 막히면 그 자리에서 끝내고, 새 명령이 들어오면 명령이 이긴다.
+	*/
+	void DrivePushback(float dt);
+
+	/**
+	 * 밀려나는 상태를 심는다 — `dir`(정규화) 쪽으로 dist만큼 speed로 민다.
+	 *
+	 * @param lookPos 다 밀린 뒤 바라볼 지점(막은 놈 / 때린 놈의 위치).
+	 * @param bLookWhilePushed 밀리는 동안에도 가는 방향을 볼지 — 회피는 true, 넉백은 false.
+	 */
+	void StartPushback(Unit& u, const Vec3& dir, const Vec3& lookPos,
+		float dist, float speed, bool bLookWhilePushed);
+
+	/**
+	 * `fromPos`에서 멀어지는 방향(정규화).
+	 *
+	 * 좌표가 완전히 겹쳐 방향을 못 뽑으면 id로 고정 각도를 만든다 — 난수를 쓰면 `_rng`가 돌아가
+	 * 같은 입력에서 서버와 전투 판정(방어/불복종)까지 갈린다. @param saltId 섞을 상대 id(없으면 0).
+	 */
+	static Vec3 AwayDir(const Unit& u, const Vec3& fromPos, uint64_t saltId);
+
+	/**
+	 * 이동 중인 유닛이 **가고 있던 방향**(정규화). 못 뽑으면 길이 0.
+	 *
+	 * 넉백 방향을 여기서 뽑는다. 때린 놈의 위치에서 뽑으면 안 되는데, 선딜(0.4초) 동안
+	 * 달려온 유닛은 타격이 들어오는 순간 이미 때린 놈을 **지나쳐 있고**, 그러면
+	 * `내 위치 - 때린 놈 위치`가 앞쪽을 가리켜서 그대로 더 통과해 버린다(2026-12-07 플레이 판단).
+	 * 이동 방향은 타격 시점과 무관하므로 틱을 촘촘히 하거나 타격점을 미리 계산할 필요가 없다.
+	 */
+	static Vec3 TravelDir(const Unit& u);
+
+	/**
+	 * 넉백 방향·거리를 정한다. 기본은 **달려오던 방향의 반대**(`TravelDir`)이고, 거기에 두 보정이 붙는다:
+	 *
+	 *  - **몸 통과 금지**: 그대로 밀면 때린 놈의 몸을 관통하는 경우(도망치다 등 뒤를 맞은 상황 —
+	 *    진행 반대가 곧 때린 놈 쪽이다) 축을 **뒤집어** 진행 방향으로 민다. 어느 쪽이든 '맞은 쪽에서
+	 *    멀어지는' 것이고, 이동 축을 벗어나지 않으므로 옆으로 튀어 보이지 않는다.
+	 *  - **사거리 밖 보장**: 끝 자리가 그 적의 `attackRange × KNOCKBACK_RANGE_MARGIN` 밖이 되도록
+	 *    거리를 늘린다. 고정 거리만 쓰면 몸이 겹칠 만큼 깊이 파고든 상태에서 맞았을 때 다 밀린 뒤에도
+	 *    여전히 사거리 안이라 그 자리에서 또 맞는다(암살자 회피가 같은 이유로 사거리에서 파생한다).
+	 *
+	 * @param attacker 때린 유닛(모르면 null — 그때는 고정 거리만 쓴다).
+	 */
+	void PlanKnockback(const Unit& target, const Unit* attacker, const Vec3& fromPos,
+		uint64_t attackerId, Vec3& outDir, float& outDist) const;
+	
 	void ApplyAreaDamage(const Unit& caster, const Vec3& center, float radius, float damage);	// 범위 피해. center 반경 안의 '적'만, 거리는 평면(XY)으로 잰다
 	void SpawnProjectile(Unit& owner, Unit& tartget, float damage, bool arc);						// 발사체 생성. owner=발사자, target=목표. Projectile 목록에 추가
 	void UpdateProjectiles(float dt);								// 발사체 이동, 충돌 처리, 사망 처리

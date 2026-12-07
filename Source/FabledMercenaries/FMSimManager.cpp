@@ -202,6 +202,16 @@ void AFMSimManager::BindSimCallbacks()
 		PendingEvents.Add(E);
 	};
 
+	// 이동 중 피격 넉백(§4) — 밀리는 동안 피격 모션을 재생한다.
+	// 애니 상태는 '이동'이라(회피와 같은 상태를 쓴다) 모션은 이 이벤트로만 알 수 있다.
+	Sim.OnKnockback = [this](uint64_t Id, float Seconds, bool bFromBehind)
+	{
+		FSimEvent E{ ESimEvt::Knockback, Id };
+		E.Seconds     = Seconds;
+		E.bFromBehind = bFromBehind;
+		PendingEvents.Add(E);
+	};
+
 	Sim.OnDeath = [this](uint64_t Id)
 	{ PendingEvents.Add({ ESimEvt::Death, Id }); };
 
@@ -273,6 +283,11 @@ void AFMSimManager::DrainSimEvents()
 		case ESimEvt::Stunned:
 			ShowHitPopup(E.UnitId, TEXT("기절!"), false);
 			LogCombat(FString::Printf(TEXT("%s 기절 %.1f초"), *UnitLabel(E.UnitId), E.Seconds));
+			break;
+		case ESimEvt::Knockback:
+			// 팝업은 띄우지 않는다 — 같은 틱의 Damaged가 이미 크리 숫자를 띄운다(두 겹이면 가린다)
+			if (A) A->NotifyKnockback(E.Seconds, E.bFromBehind);
+			LogCombat(FString::Printf(TEXT("%s — 이동 중 피격! 밀려나 멈췄다"), *UnitLabel(E.UnitId)));
 			break;
 
 		case ESimEvt::Death:

@@ -7,7 +7,7 @@
 #include "FMSimManager.generated.h"
 
 enum class ESimEvt : uint8 {AttackFired, Damaged, Defended, Death, SkillCast, CmdComplete,
-                            ContactCounter, Evade, Stunned};
+                            ContactCounter, Evade, Stunned, Knockback};
 
 struct FSimEvent
 {
@@ -28,7 +28,7 @@ struct FSimEvent
 	/** ContactCounter/Evade: 상대편 유닛(받아친 쪽에게는 밀고 들어온 놈, 물러난 쪽에게는 막은 놈) */
 	uint64 OtherId = 0;
 
-	/** Stunned: 걸린 시간(초) */
+	/** Stunned: 걸린 시간(초) / Knockback: 밀리는 데 걸리는 시간(초) */
 	float Seconds = 0.f;
 };
 

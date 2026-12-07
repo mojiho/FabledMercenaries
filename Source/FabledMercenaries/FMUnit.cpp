@@ -66,6 +66,24 @@ AFMUnit::AFMUnit()
 	if (Death1.Succeeded()) DeathAnims.Add(Death1.Object);
 	if (Death2.Succeeded()) DeathAnims.Add(Death2.Object);
 	if (Death3.Succeeded()) DeathAnims.Add(Death3.Object);
+
+	// 피격 동작 기본값(§4 넉백) — 넉백은 전부 크리이므로 가벼운 리액션(Lgt)이 아니라 Med/Hvy를 쓴다.
+	// ⚠️ Rifle 폴더에 있지만 스켈레톤이 같아 그대로 재생된다. 총을 든 자세가 섞여 보이면
+	//    BP_Unit 디테일에서 다른 동작으로 바꿔 끼우면 된다(HitReactAnims / HitReactBackAnims).
+	//    마네킹에 맨손 피격 리액션은 들어 있지 않다(Unarmed 폴더엔 Attack/Jog/Walk/Jump뿐).
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> Hit1(
+		TEXT("/Game/Characters/Mannequins/Anims/Rifle/HitReact/MM_HitReact_Front_Med_01.MM_HitReact_Front_Med_01"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> Hit2(
+		TEXT("/Game/Characters/Mannequins/Anims/Rifle/HitReact/MM_HitReact_Front_Med_02.MM_HitReact_Front_Med_02"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> Hit3(
+		TEXT("/Game/Characters/Mannequins/Anims/Rifle/HitReact/MM_HitReact_Front_Hvy_01.MM_HitReact_Front_Hvy_01"));
+	if (Hit1.Succeeded()) HitReactAnims.Add(Hit1.Object);
+	if (Hit2.Succeeded()) HitReactAnims.Add(Hit2.Object);
+	if (Hit3.Succeeded()) HitReactAnims.Add(Hit3.Object);
+
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> HitBack(
+		TEXT("/Game/Characters/Mannequins/Anims/Rifle/HitReact/MM_HitReact_Back_Med_01.MM_HitReact_Back_Med_01"));
+	if (HitBack.Succeeded()) HitReactBackAnims.Add(HitBack.Object);
 }
 
 void AFMUnit::UpdateFromSim(const FVector& Loc, const FVector& FacingDir, EUnitAnim NewAnim, float DeltaSeconds)
@@ -306,6 +324,35 @@ void AFMUnit::NotifyDamaged(bool bFromBehind, bool bCrit)
 {
 	if (bCrit) PlayOneShot(HitMontage);   // 매 타격마다 끊으면 지저분함 → 크리만 권장
 	BP_OnDamaged(bFromBehind, bCrit);
+}
+
+void AFMUnit::NotifyKnockback(float Seconds, bool bFromBehind)
+{
+	// 등 뒤 전용 동작이 있으면 그걸, 없으면 정면 것을 쓴다
+	const TArray<TObjectPtr<UAnimSequenceBase>>& Pool =
+		(bFromBehind && HitReactBackAnims.Num() > 0) ? HitReactBackAnims : HitReactAnims;
+
+	if (Pool.Num() > 0 && Mesh && !bDead)
+	{
+		// 연출용 — 결정성이 필요한 값이 아니다(Sim의 Rand01을 돌리면 서버와 갈린다)
+		if (UAnimSequenceBase* Hit = Pool[FMath::RandHelper(Pool.Num())].Get())
+			if (UAnimInstance* Inst = Mesh->GetAnimInstance())
+			{
+				// 긴 동작은 속도를 올려 HitReactMaxTime 안에 끝낸다 — 다 밀린 뒤에도
+				// 비틀거리고 있으면 다음 명령에 반응이 느린 것처럼 보인다
+				float Rate = 1.f;
+				if (HitReactMaxTime > 0.f && Hit->GetPlayLength() > HitReactMaxTime)
+					Rate = Hit->GetPlayLength() / HitReactMaxTime;
+
+				// 블렌드인을 거의 0으로 — 맞은 순간 자세가 바뀌어야 타격감이 난다.
+				// BlendOutTriggerTime=0: 기본값(-1)은 '끝나기 BlendOutTime 전부터' 빠져서
+				// 아직 밀리는 중에 아래 달리기 자세가 섞여 올라온다(점프와 같은 함정).
+				Inst->PlaySlotAnimationAsDynamicMontage(
+					Hit, TEXT("DefaultSlot"), 0.02f, 0.15f, Rate, 1, /*BlendOutTriggerTime*/ 0.f);
+			}
+	}
+
+	BP_OnKnockback(Seconds, bFromBehind);
 }
 
 bool AFMUnit::PlayDeathPose(bool bStartAtEnd)

@@ -122,12 +122,24 @@ public:
 	// (전투가 끝나면 유닛을 필드에서 내리므로 리셋 지점도 따로 필요 없다)
 	bool alerted = false;
 
-	// --- 회피로 물러나는 중 (TryAssassinEvade → DriveEvadeRetreat) ---
+	// --- 밀려나는 중 (회피 / 넉백 공용) ---
 	// 한 틱에 목표 지점으로 옮기면 순간이동으로 보인다 → 몇 프레임에 걸쳐 밀어낸다.
-	// evadeRemaining > 0인 동안만 유효하고, 새 명령이 들어오면 명령이 이긴다(물러나기를 버린다).
-	Vec3  evadeDir;                 // 물러나는 방향(정규화)
-	Vec3  evadeFaceAfter;           // 다 물러난 뒤 바라볼 방향 — 막은 놈 쪽으로 돌아선다
-	float evadeRemaining = 0.f;     // 남은 거리(cm)
+	// 심는 쪽: TryAssassinEvade(회피) / ResolveHit(이동 중 피격 넉백). 미는 쪽: DrivePushback.
+	// pushRemaining > 0인 동안만 유효하고, 새 명령이 들어오면 명령이 이긴다(밀리기를 버린다).
+	// 회피와 넉백은 속도가 달라야 하므로 속도도 같이 들고 있는다(드라이브 루프에 박지 말 것).
+	Vec3  pushDir;                 // 밀려나는 방향(정규화)
+	Vec3  pushFaceAfter;           // 다 밀린 뒤 바라볼 방향 — 막은 놈 / 때린 놈 쪽으로 돌아선다
+	float pushRemaining = 0.f;     // 남은 거리(cm)
+	float pushSpeed     = 0.f;     // cm/s
+
+	/**
+	 * 밀리는 동안 그 방향을 보고 달릴지.
+	 *
+	 * 회피(암살자)는 true — 제 발로 물러나는 것이므로 가는 쪽을 본다.
+	 * 넉백은 false — 맞고 튕겨 나가는 것이라 자세를 그대로 두고 피격 모션을 재생한다.
+	 * 여기서 방향을 돌려 버리면 때린 놈을 등지고 돌아서서 날아간다.
+	 */
+	bool  pushLookDir = true;
 
 	// 표현(애니)용 파생 상태 — Sim은 애니를 모르고 상태만 노출
 	ActionState GetActionState() const
@@ -136,7 +148,7 @@ public:
 		if (stunRemaining > 0.f) return ActionState::Stunned;
 		// 명령 없이도 움직이는 유일한 경우 — 회피로 물러나는 중. 서 있는 자세로 미끄러지지 않게
 		// 이동으로 보고한다(물러나는 방향을 보고 달린다)
-		if (evadeRemaining > 0.f) return ActionState::Moving;
+		if (pushRemaining > 0.f) return ActionState::Moving;
 		if (!executing)          return ActionState::Idle;
 		switch (current.type)
 		{

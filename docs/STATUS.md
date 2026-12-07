@@ -1,6 +1,6 @@
 # Fabled Mercenaries — 진행 현황 & 다음 할 일 (STATUS)
 
-> 단일 "지금 어디까지 했고 다음에 뭐 할지" 참조. 최종 갱신: **2026-12-04**.
+> 단일 "지금 어디까지 했고 다음에 뭐 할지" 참조. 최종 갱신: **2026-12-07**.
 > 관련 문서: 전투/클래스 설계 `combat_class_design.md`, P0 프로토타입 설계 `prototype_phase_p0_design.md`, 서버 설계 `server_technical_design_v2.md`, **아트 파이프라인 `art_pipeline.md`**.
 >
 > 제약 메모: 1인 **프로그래머** — 코드/개발 시간 충분, **병목은 아트(특히 3D 모델링)**. 전략은 `art_pipeline.md` 참조(베이스 에셋+Mixamo+툰 셰이더+모듈러로 우회).
@@ -139,6 +139,29 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
 - **클래스/스탯**: 전사·탱커·마법사·궁수·암살자·힐러 — 이속/사거리/원거리/선딜/후딜/공격력/체력/**코스트**/**몸반경**.
 - **방어**: Passive(패링·방패·회피 확률 롤 + 쿨다운) + Active(방어 태세 — 차단율↑·공격 둔화·이동 불가).
 - **후면 크리**: 피격 방향이 `facing` 뒤면 방어 무시 + 크리 2배. idle 유닛은 피격 후 돌아봄.
+- **이동 중 피격**(§4, 2026-12-07): 이동 명령 수행 중 **근접 평타**를 맞으면 크리 + 때린 쪽에서
+  멀어지는 방향으로 **200cm** 넉백(900cm/s, 13틱 = 0.22초) + **명령 취소(예약까지) 후 정지**.
+  밀리는 동안 **피격 모션**을 재생한다(`OnKnockback` → `AFMUnit::NotifyKnockback` →
+  `HitReactAnims`/`HitReactBackAnims`를 DefaultSlot 몬타주로). 애니 상태로는 못 보내는데
+  밀리는 중은 '이동'으로 보고하기 때문이다(회피와 같은 상태 — 거기선 달리는 게 맞다).
+  몬타주가 애님 그래프를 덮으므로 `ABP_Unit`에 상태·전이를 추가하지 않아도 된다.
+  기본 동작은 C++ 생성자에서 `MM_HitReact_Front_Med_01/02`·`Front_Hvy_01`·`Back_Med_01`을
+  물려 둔다 — **에디터 작업 없이 바로 보인다**. ⚠️ Rifle 폴더 동작이라 총 자세가 섞여 보일 수 있다
+  (마네킹에 맨손 피격 리액션이 없다). 거슬리면 `BP_Unit` 디테일에서 바꿔 끼우면 된다.
+  `ResolveHit(..., bMovingHitRule)` 한 플래그가 크리·넉백을 같이 켜고, **켜는 곳은 근접 평타 1곳뿐**이다.
+  🔴 방패 반격에는 켜지 말 것 — 밀고 들어온 쪽은 정의상 이동 중이라 반격이 항상 크리가 되어
+  §7 반격뎀 9가 조용히 18이 된다(`Tests/` T1이 잡았다). 투사체·범위도 끄는 이유는 화살 한 발에
+  진형 전체의 이동이 끊기기 때문. 막아내면(패링 50%) 피해도 넉백도 없다 — 방어 롤은 이동 중에도 돈다.
+  밀어내기는 암살자 회피와 **같은 상태·같은 루프**(`Unit::push*` + `DrivePushback`)를 쓴다.
+  🔴 **치려던 놈에게는 밀려나지 않는다**(안전장치 3겹: 이동 명령일 때만 / 노리던 대상 제외
+  (`current.targetId == attackerId`) / 호출부가 켜야 함). 없으면 붙었다 떨어졌다를 반복하며
+  교전이 성립하지 않는다 — 암살자 회피의 '노리던 대상 예외'와 같은 이유다.
+  밀리는 **방향은 '달려오던 방향의 반대'**(`TravelDir`), 때린 놈의 위치에서 뽑지 않는다 —
+  선딜 동안 달려온 유닛은 타격 순간 이미 지나쳐 있어서 거기서 뽑으면 통과를 더 밀어 준다.
+  `PlanKnockback`이 두 보정을 같이 본다: **몸 통과 금지**(도망치다 등 뒤를 맞으면 축을 뒤집는다 —
+  단 '지금보다 더 가까워지는' 경우만, 안 그러면 몸이 닿은 상태에서 늘 뒤집힌다)와
+  **사거리 밖 보장**(끝 자리가 `attackRange × 1.15` 밖, 최대 2배까지 — 적 공격범위 파고들기 차단).
+  밀리는 동안 몸을 돌리지 않는다(`pushLookDir`) — 회피만 가는 쪽을 본다.
 - **접촉 교전**(§7, 2026-12-04): `SeparateUnits`의 겹침 해소 위에 클래스별 규칙을 얹었다.
   - **전사/탱커** — 이동·접근 중이면 밀어내기 질량 ×4(`IsPushingThrough`)로 **진형을 비집고 들어간다.**
     **방어 태세인 적**과 몸이 닿으면 반격뎀(방어자 공격력×0.5) + 0.5초 스턴 → 현재 명령 해제(`ResolveContacts`).
@@ -147,7 +170,8 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
     밀고 들어가지도, 몸을 통과하지도 않는다 — 진형에 막히면 파고들기를 포기한다.
     거리를 사거리에서 파생시킨 이유는 겹침만 푸는 100cm로는 사거리(120) 안이라 그 자리에서
     바로 다시 맞붙었기 때문이다. 이제 `GuardBrain`도 다시 달려들지 않는다(실측 재교전 0틱).
-    물러나기는 **몇 프레임에 걸쳐** 민다(`DriveEvadeRetreat`, 이속×1.5 = 10틱에 한 틱 9cm).
+    물러나기는 **몇 프레임에 걸쳐** 민다(`StartPushback`+`DrivePushback`, 이속×1.5 = 10틱에 한 틱 9cm).
+    이 밀어내기 상태(`Unit::push*`)는 이동 중 피격 넉백(§4)과 공용이다.
     물러나는 동안은 애니 상태를 '이동'으로 주고, 다 빠지면 막은 놈 쪽으로 돌아선다.
     ⚠️ 물러나는 중엔 `GuardBrain`이 끼어들지 않는다 — 안 그러면 브레인 명령이 물러나기를 덮어
     제자리에서 다시 맞붙는다(실측 재교전 78틱). 플레이어 명령은 여전히 물러나기를 끊는다.
@@ -167,11 +191,17 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
   대응이 시작된다(`Unit::alerted`, `GuardBrain`). 포위됐을 때는 뒤가 더 가까워도 보이는 정면 쪽을 고른다.
   자동 반격은 **제자리에서만** 한다 — 사거리 안의 적만 고르고(`Command::holdPosition`), 사거리를 벗어나거나
   사선이 막히면 접근하는 대신 명령을 놓는다. **붙어서 싸우는 건 플레이어 명령으로만** 한다.
+  **원거리는 자동 반격을 아예 하지 않는다**(2026-12-07) — 사거리 500~700짜리는 "몸이 닿아서 어쩔 수 없이
+  받아친다"는 전제가 없고, 넉백으로 떨어진 뒤에도 서로를 사거리에 담고 있어 전장이 저절로 교전 상태가 됐다.
+  누구를 쏠지가 원거리의 전술 그 자체이므로 **대상 지정(명령)을 요구한다.**
+  ⚠️ 판정은 `CombatSim::IsRangedUnit`(사거리 ≥ `RANGED_MIN_RANGE` 250) — `Unit::ranged` 플래그로 물으면
+  안 된다. **마법사는 `ranged = false`인데 사거리가 600**이고 힐러도 500이다(플래그는 '투사체·조준' 여부).
   전투 시작 시 양 진영이 서로를 보고 서게 했다(`StartEncounter`) — 기본 `facing`이 월드 +X라서
   조우 방향에 따라 한쪽이 등을 보이고 있었고, 이 규칙이 들어오면 그대로 서서 맞게 된다.
 - **지휘관**: 전투형/지휘형(`CommanderType`), `costBudget`/`usedCost` + **코스트 소프트캡 불복종**(`DISOBEY_SLOPE`/`DISOBEY_MAX`, `CommandResult::Disobeyed`).
 - **이벤트 콜백**: `OnCommandComplete` / `OnDamaged` / `OnDefended` / `OnDeath` / `OnSkillCast` / `OnAttackFired`
-  / **`OnContactCounter`·`OnEvade`·`OnStunned`**(접촉 교전, 12-04) — UE 쪽 연출·팝업·로그가 여기에 붙는다.
+  / **`OnContactCounter`·`OnEvade`·`OnStunned`**(접촉 교전, 12-04) / **`OnKnockback`**(이동 중 피격, 12-07)
+  — UE 쪽 연출·팝업·로그가 여기에 붙는다.
   ⚠️ `DrainSimEvents`는 표시 액터가 없어도 팝업·로그는 흘린다(액터가 필요한 `Notify*`만 건너뛴다).
   ⚠️ `OnDeath`는 **`uint64 id` 하나만** 넘긴다. 피격 방향을 모르므로 방향별 사망 연출을 고를 수 없다. 하려면 시그니처를 바꿔야 하고, 그러면 서버 사본과 더 벌어진다(§2).
 
@@ -193,12 +223,12 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
 | 파일 | 상태 | Client에만 있는 것 |
 |---|---|---|
 | **`NavGrid.h` / `NavGrid.cpp`** | **서버에 없음** | **신규 파일 전체** — 장애물 격자 |
-| `CombatSim.h` | 다름 (+80줄) | `SetNavGrid`/`Nav()`, `HasLineOfSight`, `FindVantagePoint`, `BuildPath`/`ResolveStep`/`ChaseStep`/`LastWalkableAlong`, `SeparateUnits`, `TryDefend`, `ApplyAreaDamage`, `OnDamaged`/`OnDefended`/**`OnContactCounter`**/**`OnEvade`**/**`OnStunned`** 콜백, 상수(`REPATH_INTERVAL`/`PUSH_RATE`/`STUCK_*`/`VANTAGE_*`/`PROJ_HIT_MIN`) · **접촉 교전**(`ResolveContacts`/`TryShieldCounter`/`IsPushingThrough`/`IsBehindTarget`/`ActiveDefense`, 암살자 회피(`IsAssassinOnApproach`/`TryAssassinEvade`/`CancelAndStop`/`DriveEvadeRetreat`, `EVADE_*`), `AdvanceCommand`/`ReleaseCommand`, `PUSH_THROUGH_MASS`/`CONTACT_*`/`EVADE_CLEARANCE`/`BACKSTAB_APPROACH`/`BACKSTAB_ARC`) · `IsBehindTarget`이 public(Brain이 쓴다) |
-| `CombatSim.cpp` | 다름 (+505줄) | 위 전부의 구현 · **방어 태세 `attackSlow` 적용 수정**(preD/postD를 실제로 쓰게) · 암살자 회피 후 대기 · 백스탭 원호 접근 · `ResolveHit`이 `alerted`를 켠다(기습) |
-| `Unit.h` | 다름 (+56줄) | `bodyRadius`, `useNavGrid`, 내비 상태(`navPath`/`navIndex`/`repathTimer`), 거점(`vantagePos`/`hasVantage`/`vantageTimer`), 끼임 감지(`moveStuckTimer`/`moveProgDist`), **턴테이블**(`turnGauge`/`turnMax`/`turnRate`/`TurnReady`/`TurnRatio`), **`contactCd`**, **`alerted`**(기습 — 등 뒤의 적을 알아챘나), **회피 후퇴**(`evadeDir`/`evadeFaceAfter`/`evadeRemaining` + `GetActionState`가 후퇴 중엔 Moving) |
+| `CombatSim.h` | 다름 (+80줄) | `SetNavGrid`/`Nav()`, `HasLineOfSight`, `FindVantagePoint`, `BuildPath`/`ResolveStep`/`ChaseStep`/`LastWalkableAlong`, `SeparateUnits`, `TryDefend`, `ApplyAreaDamage`, `OnDamaged`/`OnDefended`/**`OnContactCounter`**/**`OnEvade`**/**`OnStunned`**/**`OnKnockback`** 콜백, 상수(`REPATH_INTERVAL`/`PUSH_RATE`/`STUCK_*`/`VANTAGE_*`/`PROJ_HIT_MIN`) · **접촉 교전**(`ResolveContacts`/`TryShieldCounter`/`IsPushingThrough`/`IsBehindTarget`/`ActiveDefense`, 암살자 회피(`IsAssassinOnApproach`/`TryAssassinEvade`/`CancelAndStop`, `EVADE_*`), 밀어내기(`StartPushback`/`DrivePushback`/`PlanKnockback`/`AwayDir`/`TravelDir`, `KNOCKBACK_RANGE_MARGIN`), `AdvanceCommand`/`ReleaseCommand`, `PUSH_THROUGH_MASS`/`CONTACT_*`/`EVADE_CLEARANCE`/`BACKSTAB_APPROACH`/`BACKSTAB_ARC`/**`KNOCKBACK_DIST`·`KNOCKBACK_SPEED`**) · `IsBehindTarget`·**`IsRangedUnit`/`RANGED_MIN_RANGE`**가 public(Brain이 쓴다 — `VANTAGE_MIN_RANGE`를 이걸로 흡수했다) · ⚠️ **`ResolveHit` 시그니처 변경** — `bool ResolveHit(Unit&, const Vec3&, float, bool bMovingHitRule = false, uint64_t attackerId = 0)`. 서버에 반영할 때 **호출부 4곳**(근접 평타만 `true, u.id`, 방패 반격·범위·투사체는 기본값)을 같이 봐야 한다 |
+| `CombatSim.cpp` | 다름 (+505줄) | 위 전부의 구현 · **방어 태세 `attackSlow` 적용 수정**(preD/postD를 실제로 쓰게) · 암살자 회피 후 대기 · 백스탭 원호 접근 · `ResolveHit`이 `alerted`를 켠다(기습) · **이동 중 피격 크리+넉백+정지**(§4) |
+| `Unit.h` | 다름 (+56줄) | `bodyRadius`, `useNavGrid`, 내비 상태(`navPath`/`navIndex`/`repathTimer`), 거점(`vantagePos`/`hasVantage`/`vantageTimer`), 끼임 감지(`moveStuckTimer`/`moveProgDist`), **턴테이블**(`turnGauge`/`turnMax`/`turnRate`/`TurnReady`/`TurnRatio`), **`contactCd`**, **`alerted`**(기습 — 등 뒤의 적을 알아챘나), **밀려나는 중**(`pushDir`/`pushFaceAfter`/`pushRemaining`/`pushSpeed`/`pushLookDir` — 회피·넉백 공용 + `GetActionState`가 밀리는 중엔 Moving) |
 | `Class.h` | 다름 (+21/−9) | `ClassStats.bodyRadius` + 클래스별 값, 스탯 수치 조정, 마법사에 Meteor 추가 |
 | `Skill.h` | 다름 (+27줄) | `SkillType::Meteor`, `Skill.radius`, `MakeMeteor` |
-| `AIBrain.cpp` | 다름 (+38줄) | 내비/거점 연동 · **TankBrain 방어 태세 깜빡임 수정**(토글을 상태로 관리) · **GuardBrain 기습 규칙**(등 뒤의 적은 `alerted` 전까지 안 보임, 포위 시 정면 우선, **사거리 안에서만·제자리**, 회피로 물러나는 중엔 끼어들지 않음) |
+| `AIBrain.cpp` | 다름 (+38줄) | 내비/거점 연동 · **TankBrain 방어 태세 깜빡임 수정**(토글을 상태로 관리) · **GuardBrain 기습 규칙**(등 뒤의 적은 `alerted` 전까지 안 보임, 포위 시 정면 우선, **사거리 안에서만·제자리**, 밀려나는 중엔 끼어들지 않음, **원거리는 자동 반격 자체를 안 함**) |
 | `Command.h` | 다름 (+1줄) | **`Command::holdPosition`** — 접근 금지(자동 반격 전용). 전에는 "같음"이었다 |
 | `Tests/` | **Client 전용** | Sim 단독 테스트(`ContactRulesTest.cpp`, `RunSimTests.ps1`). 서버로 복사할 필요 없다 — 서버에도 Sim이 있으니 거기서 쓰고 싶으면 그때 가져가면 된다 |
 | 같음 (복사 불필요) | — | `AIBrain.h`, `Brain.h`, `Commander.h`, `Item.h`, `Projectile.h`, `Vec3.h` |
@@ -217,6 +247,16 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
    (턴 주기 `turnMax = 2.0`과 같아서 걱정했는데 실제로는 거슬리지 않았다).
 2. ✅ **`[FM][DBG]` 로그 제거 완료**(2026-12-04) — 8곳 전부. 지우면서 쓰이지 않게 된 지역 변수도 같이 걷어냈다
    (`CastSkill`의 `CommandResult R`, `HandleClick`의 로그 전용 줄).
+3. ✅ **이동 중 피격 = 크리 + 넉백 + 정지**(2026-12-07, §1·§4). Sim 테스트 67개 전부 통과(T11 신규).
+   플레이 피드백으로 네 번 고쳤다(모두 12-07): **원거리 자동 반격 제거**(넉백으로 떨어져도
+   전장이 저절로 교전 상태가 됐다 — §1 기습 문단) / **거리 100 → 200**(한 걸음은 너무 짧았다) /
+   **밀리는 중 피격 모션**(달리기 자세로 미끄러졌다) / **밀 방향을 이동 방향에서 뽑기**
+   (때린 놈을 지나친 뒤 밀려서 통과가 더 심해졌다) + 몸 통과 금지 · 사거리 밖 보장.
+   ⚠️ **플레이 확인 필요**: ① 200cm/900cm/s = 0.22초가 "맞고 튕겼다"로 읽히는지
+   ② 피격 동작이 Rifle 리액션이라 총 자세가 섞여 보이는지(그러면 다른 동작으로 교체)
+   ③ `HitReactMaxTime = 0.45`가 적당한지 — 길면 다 밀린 뒤에도 비틀거려 다음 명령 반응이 느려 보이고,
+   짧으면 동작이 빨라져 우스워진다 ④ 멈춘 직후 다시 이동 명령을 주면 또 맞고 또 밀리는 연쇄가
+   핀볼처럼 보이는지(그러면 넉백 쿨다운을 넣는다).
 
 ### STEP 2: 전투 시각화 (진행 중 — 가장 큰 '보이는' 구멍)
 
@@ -234,7 +274,9 @@ Sim은 선딜→발사→후딜→사망까지 다 돌고 있는데 **화면이 
 - **`HitMontage` / `SkillMontages`가 비어 있다** — 크리 피격 반응과 스킬 시전 모션이 아무것도 안 나온다. 동작 에셋이 필요한 일.
   `DefaultSlot`은 전신 슬롯이므로 몬타주로 붙이면 된다(§5). 다만 전신 동작은 처음 붙일 때 본 Z로 한 번 확인할 것 — 아직 런타임 미확인이다.
 - HP/MP 바를 디버그 드로우에서 제대로 된 위젯으로.
-- 피격 반응(히트 플래시/넉백), 스킬 이펙트(현재는 디버그 원·구).
+- 피격 반응(히트 플래시), 스킬 이펙트(현재는 디버그 원·구).
+  넉백 자체는 **들어갔다**(이동 중 피격, §1·§4) — 다만 ⚠️ 밀리는 동안 애니가 '이동'이라
+  달리기 자세로 뒤로 미끄러진다. 거슬리면 짧은 스턴을 같이 걸고 `DrivePushback`의 스턴 가드를 푸는 쪽.
 
 ### NPC 대화 (진행 중)
 

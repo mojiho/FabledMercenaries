@@ -71,6 +71,30 @@ public:
 	UPROPERTY(EditAnywhere, Category="Anim") TArray<TObjectPtr<UAnimSequenceBase>> DeathAnims;
 
 	/**
+	 * 이동 중 맞아 밀려날 때의 **피격 동작**(§4 넉백). 여럿 넣으면 하나를 골라 재생한다.
+	 *
+	 * 이게 필요한 이유: 밀리는 동안 Sim의 애니 상태는 '이동'이다(암살자 회피와 같은 상태를 쓰고,
+	 * 거기선 물러나는 방향을 보고 달리는 게 맞다) → 그대로 두면 **달리기 자세로 뒤로 미끄러진다.**
+	 * 슬롯 몬타주는 애님 그래프를 덮으므로(DefaultSlot = 전신) 전이를 추가하지 않아도 된다 —
+	 * `EUnitAnim`에 상태를 하나 더 만들면 `ABP_Unit`에 상태·전이를 손으로 그려야 한다.
+	 *
+	 * 비워 두면 예전처럼 달리기 자세로 밀린다(= 이 기능만 꺼진다).
+	 */
+	UPROPERTY(EditAnywhere, Category="Anim") TArray<TObjectPtr<UAnimSequenceBase>> HitReactAnims;
+
+	/** 등 뒤에서 맞았을 때 쓸 동작. 비어 있으면 HitReactAnims를 쓴다 */
+	UPROPERTY(EditAnywhere, Category="Anim") TArray<TObjectPtr<UAnimSequenceBase>> HitReactBackAnims;
+
+	/**
+	 * 피격 동작을 이 시간(초) 안에 끝낸다 — 더 긴 동작은 재생 속도를 올려 맞춘다.
+	 *
+	 * 밀리는 시간은 0.22초(200cm / 900cm/s)인데 마네킹 피격 리액션은 1초 가까이 된다.
+	 * 그대로 두면 다 밀려 선 뒤에도 한참 비틀거려서, 다음 명령에 반응이 느린 것처럼 보인다.
+	 * 0이면 동작 원래 길이대로 재생한다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Anim") float HitReactMaxTime = 0.45f;
+
+	/**
 	 * 쓰러지는 동작이 끝나면 물리로 넘겨 시체를 바닥에 눕힌다.
 	 *
 	 * 지금 기본값으로 쓰는 MM_Death_* 3종은 **선 채로 허리만 꺾인** 자세로 끝난다 —
@@ -139,12 +163,16 @@ public:
 
 	void NotifyAttackFired();
 	void NotifyDamaged(bool bFromBehind, bool bCrit);
+
+	/** 이동 중 맞아 밀려났다(§4) — Seconds는 밀리는 시간. 피격 동작을 재생한다 */
+	void NotifyKnockback(float Seconds, bool bFromBehind);
 	void NotifyDeath();
 	void NotifySkillCast(int32 SkillType);
 	
 	// 이펙트/사운드는 BP에서 붙이는 게 편함
 	UFUNCTION(BlueprintImplementableEvent, Category="Unit") void BP_OnAttackFired();
 	UFUNCTION(BlueprintImplementableEvent, Category="Unit") void BP_OnDamaged(bool bFromBehind, bool bCrit);
+	UFUNCTION(BlueprintImplementableEvent, Category="Unit") void BP_OnKnockback(float Seconds, bool bFromBehind);
 	UFUNCTION(BlueprintImplementableEvent, Category="Unit") void BP_OnDeath();
 	UFUNCTION(BlueprintImplementableEvent, Category="Unit") void BP_OnSkillCast(int32 SkillType);
 	

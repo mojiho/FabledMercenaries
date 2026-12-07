@@ -286,7 +286,7 @@ void CombatSim::TryAssassinEvade(Unit& assassin, Unit& blocker)
 {
 	if (!IsAssassinOnApproach(assassin)) return;
 	if (!blocker.alive)                  return;   // 반격에 죽었다 — 시체는 길을 막지 않는다
-	if (assassin.evadeRemaining > 0.f)   return;   // 이미 물러나는 중
+	if (assassin.pushRemaining  > 0.f)   return;   // 이미 물러나는 중
 	if (assassin.contactCd > 0.f)        return;   // 방금 회피했다 — 매 틱 튀지 않게
 
 	// 노리던 대상 본인과 닿은 건 회피 대상이 아니다. 찌르려던 상대에게서 물러날 이유가 없고,
@@ -297,36 +297,20 @@ void CombatSim::TryAssassinEvade(Unit& assassin, Unit& blocker)
 
 	assassin.contactCd = CONTACT_CD;
 
-	// ── 회피 ── 부딪힌 몸에서 겹침을 풀고 EVADE_CLEARANCE만큼 더 물러선다
-	float dx = assassin.pos.x - blocker.pos.x;
-	float dy = assassin.pos.y - blocker.pos.y;
-	float d  = sqrtf(dx * dx + dy * dy);
-
-	Vec3 dir;
-	if (d > 1e-4f)
-	{
-		dir = Vec3{ dx / d, dy / d, 0.f };
-	}
-	else
-	{
-		// 좌표가 완전히 같다 — 물러날 방향을 뽑을 수 없다. id로 각도를 정해 고정적으로 흩는다.
-		// 난수를 쓰면 _rng가 돌아가 같은 입력에서 전투 판정(방어/불복종)까지 달라진다(SeparateUnits와 동일)
-		const uint32_t h = (uint32_t)(assassin.id * 2654435761u) ^ (uint32_t)(blocker.id * 40503u);
-		const float    ang = (float)(h % 3600u) * 0.0017453293f;
-		dir = Vec3{ cosf(ang), sinf(ang), 0.f };
-		d = 0.f;
-	}
-
 	// 물러날 목표 거리 — '근접 공격이 닿지 않는 자리'. 겹침만 푸는 정도로는 사거리 안이라
 	// 그 자리에서 바로 다시 맞붙는다(= 물러난 의미가 없다).
-	const float want = assassin.bodyRadius + blocker.bodyRadius;
+	const float dx = assassin.pos.x - blocker.pos.x;
+	const float dy = assassin.pos.y - blocker.pos.y;
+	const float d  = sqrtf(dx * dx + dy * dy);
+
+	const float want     = assassin.bodyRadius + blocker.bodyRadius;
 	const float goalDist = std::max(want + EVADE_CLEARANCE, assassin.attackRange * EVADE_RANGE_MARGIN);
 
-	// 여기서 옮기지 않고 '물러나는 중' 상태만 심는다 — 실제 이동은 DriveEvadeRetreat가
-	// 몇 프레임에 걸쳐 민다. 한 틱에 138cm를 옮기면 순간이동으로 보인다(2026-12-04 플레이 판단).
-	assassin.evadeDir       = dir;
-	assassin.evadeFaceAfter = dir * -1.f;   // 다 물러난 뒤엔 막은 놈을 본다
-	assassin.evadeRemaining = std::max(goalDist - d, 0.f);
+	// 여기서 옮기지 않고 '밀리는 중' 상태만 심는다 — 실제 이동은 DrivePushback이
+	// 몇 프레임에 걸쳐 민다. 한 틱에 138cm를 옮기면 순간이동으로 보인다.
+	// 회피는 제 발로 물러나는 것이므로 **가는 쪽을 보고** 달린다(넉백과 다른 점).
+	StartPushback(assassin, AwayDir(assassin, blocker.pos, blocker.id), blocker.pos,
+		std::max(goalDist - d, 0.f), assassin.moveSpeed * EVADE_SPEED_MULT, /*bLookWhilePushed*/ true);
 
 	if (OnEvade) OnEvade(assassin.id, blocker.id);
 
@@ -373,7 +357,105 @@ void CombatSim::TryShieldCounter(Unit& pusher, Unit& blocker)
 	ReleaseCommand(pusher);
 }
 
-void CombatSim::DriveEvadeRetreat(float dt)
+Vec3 CombatSim::AwayDir(const Unit& u, const Vec3& fromPos, uint64_t saltId)
+{
+	const float dx = u.pos.x - fromPos.x;
+	const float dy = u.pos.y - fromPos.y;
+	const float d  = sqrtf(dx * dx + dy * dy);
+	if (d > 1e-4f) return Vec3{ dx / d, dy / d, 0.f };
+
+	// 좌표가 완전히 같다 — 방향을 뽑을 수 없다. id로 각도를 정해 고정적으로 흩는다
+	const uint32_t h   = (uint32_t)(u.id * 2654435761u) ^ (uint32_t)(saltId * 40503u);
+	const float    ang = (float)(h % 3600u) * 0.0017453293f;
+	return Vec3{ cosf(ang), sinf(ang), 0.f };
+}
+
+Vec3 CombatSim::TravelDir(const Unit& u)
+{
+	// 이동 수행부(`Tick`의 Move)가 매 틱 `facing = 실제 한 걸음 방향`으로 갱신한다 —
+	// 경유지 직선이 아니라 우회 경로까지 반영된 '지금 달리고 있는 방향'이 여기 들어 있다.
+	if (!u.executing || u.current.type != CommandType::Move) return Vec3{ 0.f, 0.f, 0.f };
+
+	Vec3 f{ u.facing.x, u.facing.y, 0.f };
+	const float len = f.Length();
+	return (len > 1e-4f) ? Vec3{ f.x / len, f.y / len, 0.f } : Vec3{ 0.f, 0.f, 0.f };
+}
+
+// 점 c에서 선분 [p, p + dir*len]까지의 최단 거리(평면). dir은 정규화돼 있어야 한다
+static float SegPointDist2D(const Vec3& p, const Vec3& dir, float len, const Vec3& c)
+{
+	const float fx = c.x - p.x;
+	const float fy = c.y - p.y;
+	float t = fx * dir.x + fy * dir.y;
+	t = std::max(0.f, std::min(len, t));                 // 선분 밖이면 끝점으로 잘린다
+	const float gx = p.x + dir.x * t - c.x;
+	const float gy = p.y + dir.y * t - c.y;
+	return sqrtf(gx * gx + gy * gy);
+}
+
+void CombatSim::PlanKnockback(const Unit& target, const Unit* attacker, const Vec3& fromPos,
+	uint64_t attackerId, Vec3& outDir, float& outDist) const
+{
+	outDist = KNOCKBACK_DIST;
+
+	// 기본 방향 — 달려오던 방향의 반대. 못 뽑으면(막 멈춘 경우 등) 때린 놈에서 멀어지는 쪽
+	outDir = TravelDir(target) * -1.f;
+	if (outDir.Length() <= 1e-4f)
+	{
+		outDir = AwayDir(target, fromPos, attackerId);
+		if (!attacker) return;
+	}
+	if (!attacker) return;      // 때린 놈을 모르면 보정 없이 고정 거리로 민다
+
+	// ① 몸 통과 금지 — 그대로 밀면 때린 놈의 몸을 관통하는가(도망치다 등 뒤를 맞은 상황).
+	//    축을 뒤집어 진행 방향으로 민다: 어느 쪽이든 맞은 쪽에서 멀어지고, 이동 축을 벗어나지 않는다.
+	//
+	// 🔴 '지금보다 더 가까워지면서' 몸 안으로 들어가는 경우만 본다. 몸 반경만 보면
+	//    **이미 몸이 닿은 상태**(정면으로 달려들어 맞은 흔한 경우)에서 출발점이 반경 안이라
+	//    항상 뒤집혀서, 뒤로 밀려야 할 유닛이 적을 뚫고 앞으로 날아간다.
+	const float bodies = target.bodyRadius + attacker->bodyRadius;
+	const float dNow   = (target.pos - attacker->pos).Length();
+	const float dMin   = SegPointDist2D(target.pos, outDir, outDist, attacker->pos);
+	if (dMin < std::min(bodies, dNow)) outDir = outDir * -1.f;
+
+	// ② 사거리 밖 보장 — 끝 자리가 R 밖이 되는 최소 거리 t를 구한다.
+	//    |f + t·d| = R  →  t² + 2(f·d)t + (|f|² - R²) = 0, f = 내 위치 - 때린 놈 위치.
+	//    타격 시점엔 |f| ≤ 사거리 ≤ R이므로 판별식은 항상 0 이상이고 양의 해가 하나 나온다.
+	const float R = attacker->attackRange * KNOCKBACK_RANGE_MARGIN;
+	const float fx = target.pos.x - attacker->pos.x;
+	const float fy = target.pos.y - attacker->pos.y;
+	const float fd = fx * outDir.x + fy * outDir.y;
+	const float disc = fd * fd - (fx * fx + fy * fy - R * R);
+	if (disc > 0.f)
+	{
+		const float need = -fd + sqrtf(disc);
+		outDist = std::min(std::max(outDist, need), KNOCKBACK_DIST * 2.f);
+	}
+}
+
+void CombatSim::StartPushback(Unit& u, const Vec3& dir, const Vec3& lookPos,
+	float dist, float speed, bool bLookWhilePushed)
+{
+	if (dist <= 0.f || speed <= 0.f) return;
+
+	Vec3 d{ dir.x, dir.y, 0.f };
+	const float len = d.Length();
+	if (len <= 1e-4f) return;            // 방향이 없으면 밀지 않는다 — 호출부가 대체 방향을 준다
+
+	u.pushDir       = Vec3{ d.x / len, d.y / len, 0.f };
+	u.pushRemaining = dist;
+	u.pushSpeed     = speed;
+	u.pushLookDir   = bLookWhilePushed;
+
+	// 다 밀린 뒤엔 때린 놈 / 막은 놈을 본다. 밀 방향의 반대가 아니라 **그 지점을 향해** 잡는다 —
+	// 넉백은 밀 방향을 이동 방향에서 뽑으므로 둘이 더 이상 같은 선이 아니다
+	Vec3 look{ lookPos.x - u.pos.x, lookPos.y - u.pos.y, 0.f };
+	const float lookLen = look.Length();
+	u.pushFaceAfter = (lookLen > 1e-4f) ? Vec3{ look.x / lookLen, look.y / lookLen, 0.f }
+	                                   : (u.pushDir * -1.f);
+}
+
+void CombatSim::DrivePushback(float dt)
 {
 	if (dt <= 0.f) return;
 
@@ -381,28 +463,34 @@ void CombatSim::DriveEvadeRetreat(float dt)
 	// 순회 순서가 결과를 바꾸지 않으므로 id 정렬이 필요 없다. 겹침은 뒤의 SeparateUnits가 푼다.
 	for (auto& [id, u] : _units)
 	{
-		if (u.evadeRemaining <= 0.f) continue;
+		if (u.pushRemaining <= 0.f) continue;
 
-		// 죽거나 스턴에 걸리면 물러나기를 버린다 — 스턴 중에 미끄러지면 안 된다
-		if (!u.alive || u.stunRemaining > 0.f) { u.evadeRemaining = 0.f; continue; }
+		// 죽거나 스턴에 걸리면 밀리기를 버린다 — 스턴 중에 미끄러지면 안 된다
+		if (!u.alive || u.stunRemaining > 0.f) { u.pushRemaining = 0.f; continue; }
 
-		// 새 명령이 들어왔으면 명령이 이긴다 — 플레이어가 다시 보낸 걸 물러나기가 덮으면 안 된다
-		if (u.executing) { u.evadeRemaining = 0.f; continue; }
+		// 새 명령이 들어왔으면 명령이 이긴다 — 플레이어가 다시 보낸 걸 밀기가 덮으면 안 된다.
+		// 🔴 그래서 '밀고 멈추는' 쪽은 ReleaseCommand가 아니라 CancelAndStop을 써야 한다:
+		//    ReleaseCommand는 안에서 AdvanceCommand를 부르고, 예약이 있으면 그 자리에서
+		//    승격시켜 executing=true로 만든다 → 여기서 밀기가 즉시 0이 되어 한 프레임도 안 보인다.
+		if (u.executing) { u.pushRemaining = 0.f; continue; }
 
-		const float step   = std::min(u.evadeRemaining, u.moveSpeed * EVADE_SPEED_MULT * dt);
+		const float step   = std::min(u.pushRemaining, u.pushSpeed * dt);
 		const Vec3  before = u.pos;
 
-		u.pos    = ResolveStep(u, u.pos + u.evadeDir * step);
-		u.facing = u.evadeDir;   // 물러나는 방향을 보고 달린다(이동 명령과 같은 규칙)
+		u.pos = ResolveStep(u, u.pos + u.pushDir * step);
+
+		// 회피는 가는 쪽을 보고 달린다(이동 명령과 같은 규칙). 넉백은 자세를 그대로 둔다 —
+		// 돌려 버리면 때린 놈을 등지고 돌아서서 날아가고, 피격 모션도 방향이 어긋난다
+		if (u.pushLookDir) u.facing = u.pushDir;
 
 		// 벽에 막혀 더 못 가면 거기서 끝낸다 — 안 그러면 벽에 비비며 남은 거리를 영원히 못 쓴다
 		const float moved = (u.pos - before).Length();
-		u.evadeRemaining = (moved < step * 0.5f) ? 0.f : (u.evadeRemaining - step);
+		u.pushRemaining = (moved < step * 0.5f) ? 0.f : (u.pushRemaining - step);
 
-		if (u.evadeRemaining <= 0.f)
+		if (u.pushRemaining <= 0.f)
 		{
-			u.evadeRemaining = 0.f;
-			u.facing = u.evadeFaceAfter;   // 다 물러났으면 막은 놈 쪽으로 돌아선다
+			u.pushRemaining = 0.f;
+			u.facing = u.pushFaceAfter;   // 다 밀렸으면 때린 놈 / 막은 놈 쪽으로 돌아선다
 		}
 	}
 }
@@ -902,7 +990,7 @@ void CombatSim::Tick(float dt)
 
 				// 사거리는 닿는데 사선만 막힌 경우, 대상에게 걸어가는 건 사거리를 버리는 짓이다.
 				// 궁수/마법사는 '쏠 수 있는 가장 가까운 자리'로 비켜선다. 근접은 어차피 붙어야 하므로 제외.
-				if (bBlocked && u.attackRange >= VANTAGE_MIN_RANGE)
+				if (bBlocked && IsRangedUnit(u))
 				{
 					u.vantageTimer -= dt;
 					if (!u.hasVantage || u.vantageTimer <= 0.f)
@@ -957,7 +1045,10 @@ void CombatSim::Tick(float dt)
 				if (u.ranged)
 					SpawnProjectile(u, *target, u.attackDamage, true);                       // 원거리: 투사체 발사(도달 시 판정)
 				else
-					ResolveHit(*target, u.pos, u.attackDamage);   // 근접: 즉시 판정 (연속 공격; 대상 사망은 위 대상소멸 체크에서 done)
+					// 근접: 즉시 판정 (연속 공격; 대상 사망은 위 대상소멸 체크에서 done).
+					// '이동 중 피격' 규칙(크리+넉백)은 여기만 켠다 — 투사체·범위 피해까지 켜면
+					// 화살 한 발, 메테오 한 방에 진형 전체의 이동이 끊긴다
+					ResolveHit(*target, u.pos, u.attackDamage, /*bMovingHitRule*/ true, /*attackerId*/ u.id);
 			}
 
 			// 선딜+후딜 끝 → 사이클 반복(연속 공격)
@@ -1101,9 +1192,9 @@ void CombatSim::Tick(float dt)
 		}
 	}
 
-	// 3.3) 회피로 물러나는 중인 유닛을 민다 — 접촉 판정 '전에' 돈다.
-	// 뒤에 두면 물러나기 시작한 프레임에만 제자리에 있어, 그 틱의 접촉 판정이 또 걸린다.
-	DriveEvadeRetreat(dt);
+	// 3.3) 밀려나는 중인 유닛을 민다(회피·넉백) — 접촉 판정 '전에' 돈다.
+	// 뒤에 두면 밀리기 시작한 프레임에만 제자리에 있어, 그 틱의 접촉 판정이 또 걸린다.
+	DrivePushback(dt);
 
 	// 3.5) 접촉 교전 — 겹침을 떼어내기 '전에' 본다. 뒤에 두면 이미 벌어진 좌표를 보게 돼 접촉을 놓친다
 	ResolveContacts(dt);
@@ -1131,21 +1222,51 @@ Unit* CombatSim::FindNearestHostile(const Unit& self)
 	return best;
 }
 
-bool CombatSim::ResolveHit(Unit& target, const Vec3& fromPos, float damage)
+bool CombatSim::ResolveHit(Unit& target, const Vec3& fromPos, float damage,
+	bool bMovingHitRule, uint64_t attackerId)
 {
 	if (!target.alive) return false;
+
+	// 🔴 '이동 중 피격'이었나를 맨 위에서 잡아 둔다 — 아래에서 명령을 끊으면 executing이 false가 되어
+	//    판정을 잃는다. 크리 배율(아래)과 넉백(맨 끝)이 같은 값을 봐야 하므로 하나로 묶는다.
+	//
+	// ── 안전장치 세 겹 ──
+	//  ① 이동 '명령' 수행 중일 때만. 공격·스킬 수행 중엔 애초에 걸리지 않는다 —
+	//     내가 치려는 놈에게 밀려나면 붙었다 떨어졌다를 반복하며 교전이 영원히 성립하지 않는다.
+	//     (접근은 Attack 명령이 ChaseStep으로 하므로 current.type은 Attack이다 — Move가 아니다)
+	//  ② 때린 놈이 **내가 노리던 대상 본인**이면 제외. ①로 이미 걸러지지만, 대상을 들고 움직이는
+	//     명령(돌진 등)이 나중에 Move로 들어오면 ①이 뚫린다 → 암살자 회피의 '노리던 대상 예외'(§7)와
+	//     같은 안전장치를 명시적으로 한 겹 더 둔다.
+	//  ③ 호출부가 켜 줘야 한다(bMovingHitRule) — 근접 평타 1곳만. 방패 반격·투사체·범위는 끈다.
+	const bool bHitByOwnTarget = (attackerId != 0 && target.current.targetId == attackerId);
+	const bool bMovingHit = bMovingHitRule
+		&& target.executing
+		&& target.current.type == CommandType::Move
+		&& !bHitByOwnTarget;
+
 	bool fromBehind = (fromPos - target.pos).Normalized().Dot(target.facing) < 0.f;
+
 	// 후면은 못 막음(방어 무시). 정면일 때만 방어 롤.
+	// ⚠️ '달리는 중엔 못 막는다'로 가려면 아래를 (fromBehind || bMovingHit)로 바꾼다. 안 바꿨다:
+	//    암살자 회피(50%)·전사 패링(50%)이 이동 중 전부 무력화되고, TryDefend 호출 횟수가 바뀌어
+	//    _rng 진행이 달라진다(= 서버 사본과 같이 반영하지 않으면 판정이 갈린다).
 	const DefenseKind defended = fromBehind ? DefenseKind::None : TryDefend(target);
 	if (defended != DefenseKind::None)
 	{
 		if (OnDefended) OnDefended(target.id, defended);
-		return false;
+		return false;   // 막아냈다 → 크리도 넉백도 없다
 	}
 
-	float dmg = damage * (fromBehind ? CRIT_MULT : 1.f);   // 후면=크리 배율
+	// 이동 중 피격도 크리다 — 달리는 중엔 몸을 못 사린다(§4 후면 크리와 같은 취지).
+	// 크리와 넉백은 같은 조건(bMovingHit)을 본다 — 규칙이 "크리 맞고 밀리고 멈춘다" 한 덩어리라
+	// 둘을 따로 두면 한쪽만 걸리는 상태가 생긴다.
+	const bool bCrit = fromBehind || bMovingHit;
+
+	float dmg = damage * (bCrit ? CRIT_MULT : 1.f);
 	target.hp -= dmg;
-	if (OnDamaged) OnDamaged(target.id, dmg, fromBehind, fromBehind);
+	// 3·4번째 인자는 '후면인가'와 '크리인가'로 따로다 — 전엔 fromBehind를 두 번 넘겼다.
+	// 이동 크리는 후면이 아니므로 팝업은 크게 뜨고 로그의 "(후면)"은 붙지 않아야 한다.
+	if (OnDamaged) OnDamaged(target.id, dmg, fromBehind, bCrit);
 
 	// 맞았으면 싸움을 알아챈다 — 등 뒤에서 걸어온 싸움에 '한 대 맞고 나서' 대응하게 하는 스위치.
 	// GuardBrain이 이걸 본다. 아래 facing 뒤집기만으로는 부족하다: 명령 수행 중에 등을 맞으면
@@ -1171,6 +1292,30 @@ bool CombatSim::ResolveHit(Unit& target, const Vec3& fromPos, float damage)
 		target.alive = false;
 		if (OnDeath) OnDeath(target.id);
 		return true;   // 사망
+	}
+
+	// ── 이동 중 피격 → 넉백 + 정지 ──
+	// 위치가 중요하다: facing 뒤집기 블록과 사망 처리 '뒤'다.
+	//  - 먼저 명령을 끊으면 executing이 false가 되어 위 블록이 같이 걸려 방향이 엉킨다.
+	//  - 죽은 유닛을 밀어도 의미가 없다(사망은 이미 위에서 return 했다).
+	// CancelAndStop(해제가 아니라 '취소')인 이유는 DrivePushback의 주석 그대로다 —
+	// ReleaseCommand는 예약을 승격시켜 executing을 되살리고, 그러면 넉백이 한 프레임도 안 보인다.
+	// ⚠️ 쌓아 둔 경유지(Ctrl+클릭)가 한 대에 날아간다 = §7 상태이상 '상급'의 첫 사례다.
+	if (bMovingHit)
+	{
+		// 🔴 **달려오던 방향의 반대**로 민다 — 때린 놈의 위치에서 뽑으면 안 된다(TravelDir 주석 참고).
+		//    선딜 동안 달려온 유닛은 타격 순간 이미 때린 놈을 지나쳐 있어서, 거기서 뽑은 방향은
+		//    '앞쪽'을 가리킨다 → 밀기가 통과를 더 밀어 준다. 이동 방향은 타격 시점과 무관하다.
+		//    몸 통과 금지·사거리 밖 보장은 PlanKnockback이 같이 본다.
+		Vec3  back = Vec3{ 0.f, 0.f, 0.f };
+		float dist = KNOCKBACK_DIST;
+		PlanKnockback(target, GetUnit(attackerId), fromPos, attackerId, back, dist);
+		StartPushback(target, back, fromPos, dist, KNOCKBACK_SPEED, /*bLookWhilePushed*/ false);
+		CancelAndStop(target);
+
+		// 화면 쪽이 피격 모션을 재생한다 — 밀리는 시간을 같이 넘긴다(모션 길이를 맞출 수 있게).
+		// 애니 상태로는 못 보내는 이유는 OnKnockback 선언의 주석에 적어 뒀다.
+		if (OnKnockback) OnKnockback(target.id, KNOCKBACK_DIST / KNOCKBACK_SPEED, fromBehind);
 	}
 
 	return false;

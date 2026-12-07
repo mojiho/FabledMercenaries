@@ -268,7 +268,7 @@ static void T6_AssassinEvade()
 			stillExec = a->executing;
 			reserves  = a->reserveQueue.size();
 		}
-		if (distAt > 0.f && a->evadeRemaining > 0.f) { ++evadeTicks; if (step > maxStep) maxStep = step; }
+		if (distAt > 0.f && a->pushRemaining > 0.f) { ++evadeTicks; if (step > maxStep) maxStep = step; }
 	}
 	const float distEnd = (a->pos - m->pos).Length();
 	printf("    접촉 순간 거리 %.1f → 물러난 뒤 %.1f (반경합 %.0f / 근접 사거리 %.0f) / 암살자 x=%.1f, 마법사 x=%.1f / executing=%d 예약=%d\n",
@@ -538,6 +538,306 @@ static void T10_ContactCallbacks()
 	}
 }
 
+// ── T11. 이동 중 피격 — 크리 + 넉백 + 정지 (§4) ──
+static void T11_MovingHitKnockback()
+{
+	printf("T11 이동 중 피격\n");
+
+	// 맞는 쪽이 **공격자를 향해 달려들다** 맞게 세운다. 이동 중엔 facing이 이동 방향이라,
+	// 옆이나 뒤로 움직이면 후면 크리가 섞여 '이동 크리'를 봤는지 알 수 없다.
+	auto Run = [](bool bMoving, float* outDmg, float* outDx, int* outTicks,
+	              float* outMaxStep, bool* outExec, size_t* outReserves)
+	{
+		CombatSim sim;
+		sim.AddCommander(1); sim.AddCommander(2);
+		sim.AddUnit(10, 1, Faction::Player,  Class::Warrior, Vec3{ 0.f,   0.f, 0.f });  // 맞는 쪽
+		sim.AddUnit(20, 2, Faction::Hostile, Class::Warrior, Vec3{ 110.f, 0.f, 0.f });  // 때리는 쪽(사거리 120 안)
+		Unit* v = sim.GetUnit(10);
+		Unit* a = sim.GetUnit(20);
+		v->brain = nullptr; a->brain = nullptr;
+		v->hp = 9999.f;
+		v->skills.clear();                     // 패링으로 막히면 피해도 넉백도 없다
+		v->facing = Vec3{  1.f, 0.f, 0.f };    // 공격자를 정면으로 본다
+		a->facing = Vec3{ -1.f, 0.f, 0.f };
+
+		if (bMoving)
+		{
+			ForceMove(sim, 10, Vec3{ 600.f, 0.f, 0.f });   // 공격자를 향해 계속 전진
+			Command res; res.type = CommandType::Move;
+			res.waypoints.push_back(Vec3{ 800.f, 0.f, 0.f });
+			v->reserveQueue.push_back(res);                // '취소'가 예약까지 비우는지 본다
+		}
+		ForceAttack(sim, 20, 10);
+
+		const float hp0 = v->hp;
+		*outDmg = 0.f; *outDx = 0.f; *outTicks = 0; *outMaxStep = 0.f;
+		*outExec = true; *outReserves = 99;
+
+		float xAtHit = 0.f;
+		bool  bHit = false;
+		Vec3  prev = v->pos;
+		for (int i = 0; i < 300; ++i)
+		{
+			sim.Tick(DT);
+			const float step = (v->pos - prev).Length();
+			prev = v->pos;
+
+			if (!bHit && v->hp < hp0)
+			{
+				bHit = true;
+				*outDmg      = hp0 - v->hp;
+				*outExec     = v->executing;
+				*outReserves = v->reserveQueue.size();
+				xAtHit       = v->pos.x;
+			}
+			if (bHit && v->pushRemaining > 0.f)
+			{
+				++(*outTicks);
+				if (step > *outMaxStep) *outMaxStep = step;
+			}
+			if (bHit && *outTicks > 0 && v->pushRemaining <= 0.f)
+			{
+				*outDx = v->pos.x - xAtHit;   // 음수 = 때린 놈(+X)에서 멀어졌다
+				break;
+			}
+			if (bHit && !bMoving && i > 60) break;   // 대조군은 밀릴 일이 없다
+		}
+	};
+
+	float mDmg, mDx, mStep, sDmg, sDx, sStep;
+	int   mTicks, sTicks;
+	bool  mExec, sExec;
+	size_t mRes, sRes;
+	Run(true,  &mDmg, &mDx, &mTicks, &mStep, &mExec, &mRes);
+	Run(false, &sDmg, &sDx, &sTicks, &sStep, &sExec, &sRes);
+
+	printf("    이동 중: 피해 %.1f / 밀린 x변화 %.1f / %d틱 / 한 틱 최대 %.2fcm / executing=%d 예약=%d\n",
+		mDmg, mDx, mTicks, mStep, (int)mExec, (int)mRes);
+	printf("    서 있음: 피해 %.1f / %d틱 (전사 공격력 25, 크리 x2 = 50)\n", sDmg, sTicks);
+
+	Check(sDmg > 24.f && sDmg < 26.f,  "서 있으면 정면 피격은 평타다 (대조군 25)");
+	Check(mDmg > 49.f && mDmg < 51.f,  "이동 중 정면 피격은 크리다 (25 x 2 = 50)");
+	Check(sTicks == 0,                 "서 있는 유닛은 밀리지 않는다 (대조군)");
+	Check(mTicks >= 4,                 "한 틱에 순간이동하지 않는다 (여러 프레임에 걸쳐 민다)");
+	Check(mDx < -30.f,                 "때린 놈에서 멀어지는 쪽으로 밀렸다");
+	Check(!mExec,                      "이동 명령이 끊겼다 (정지)");
+	Check(mRes == 0,                   "예약 명령까지 비웠다 (해제가 아니라 취소)");
+	(void)sDx; (void)sStep; (void)sExec; (void)sRes;
+
+	// (나) 안전장치 — **내가 치려는 놈**에게 맞은 건 이 규칙 밖이다.
+	//      밀려나면 붙었다 떨어졌다를 반복하며 교전이 영원히 성립하지 않는다.
+	//      ① 공격 명령 수행 중(current.type == Attack) ② 이동 명령이 대상을 들고 있어도(돌진 등 미래 확장)
+	auto RunEngaging = [](CommandType type, float* outDmg, int* outTicks, bool* outExec)
+	{
+		CombatSim sim;
+		sim.AddCommander(1); sim.AddCommander(2);
+		sim.AddUnit(10, 1, Faction::Player,  Class::Warrior, Vec3{ 0.f,   0.f, 0.f });
+		sim.AddUnit(20, 2, Faction::Hostile, Class::Warrior, Vec3{ 110.f, 0.f, 0.f });
+		Unit* v = sim.GetUnit(10);
+		Unit* a = sim.GetUnit(20);
+		v->brain = nullptr; a->brain = nullptr;
+		v->hp = 9999.f; v->skills.clear();
+		v->facing = Vec3{  1.f, 0.f, 0.f };
+		a->facing = Vec3{ -1.f, 0.f, 0.f };
+
+		// #20을 노린다 — #20이 #10을 때린다(서로 붙어 있다)
+		ForceAttack(sim, 10, 20);
+		if (type == CommandType::Move)
+		{
+			// 지금은 이런 명령을 만드는 코드가 없다(Move는 targetId를 안 쓴다) → 상태를 직접 찔러
+			// ①이 뚫렸을 때 ②가 받치는지 본다
+			v->current.type = CommandType::Move;
+			v->current.waypoints.push_back(Vec3{ 600.f, 0.f, 0.f });
+			v->curWaypoint = 0;
+		}
+		ForceAttack(sim, 20, 10);
+
+		const float hp0 = v->hp;
+		*outDmg = 0.f; *outTicks = 0; *outExec = false;
+		bool bHit = false;
+		for (int i = 0; i < 120; ++i)
+		{
+			sim.Tick(DT);
+			if (!bHit && v->hp < hp0) { bHit = true; *outDmg = hp0 - v->hp; *outExec = v->executing; }
+			if (bHit && v->pushRemaining > 0.f) ++(*outTicks);
+		}
+	};
+
+	float aDmg, mvDmg;
+	int   aTicks, mvTicks;
+	bool  aExec, mvExec;
+	RunEngaging(CommandType::Attack, &aDmg, &aTicks, &aExec);
+	RunEngaging(CommandType::Move,   &mvDmg, &mvTicks, &mvExec);
+
+	printf("    교전 중(공격 명령): 피해 %.1f / 밀린 %d틱 / executing=%d\n", aDmg, aTicks, (int)aExec);
+	printf("    교전 중(이동+대상):  피해 %.1f / 밀린 %d틱 / executing=%d\n", mvDmg, mvTicks, (int)mvExec);
+
+	Check(aDmg > 24.f && aDmg < 26.f,   "공격 명령 수행 중엔 이동 크리가 아니다 (평타 25)");
+	Check(aTicks == 0,                  "치려던 놈에게 밀려나지 않는다 (공격 명령)");
+	Check(aExec,                        "공격 명령이 끊기지 않는다 (교전 유지)");
+	Check(mvDmg > 24.f && mvDmg < 26.f, "노리던 대상에게 맞으면 이동 중이어도 크리가 아니다 (안전장치 ②)");
+	Check(mvTicks == 0,                 "노리던 대상에게는 밀려나지 않는다 (안전장치 ②)");
+	Check(mvExec,                        "그 명령도 끊기지 않는다");
+
+	// (다) 🔴 **지나쳐 가다 옆에서 맞는 경우** — 밀 방향은 '달려오던 방향의 반대'다.
+	//      때린 놈의 위치에서 뽑으면 안 된다: 선딜 0.4초 동안 300cm/s로 달려온 유닛은 타격 순간
+	//      이미 때린 놈을 지나쳐 있어서, (내 위치 - 때린 놈 위치)가 **앞쪽**을 가리킨다
+	//      → 밀기가 통과를 더 밀어 준다(2026-12-07 플레이에서 잡힌 버그).
+	{
+		CombatSim sim;
+		sim.AddCommander(1); sim.AddCommander(2);
+		sim.AddUnit(10, 1, Faction::Player,  Class::Warrior, Vec3{ 0.f, 0.f, 0.f });
+		// 경로 옆 90cm — 사거리 120 안이지만 몸 반경합 68보다 멀어 몸은 닿지 않는다
+		sim.AddUnit(20, 2, Faction::Hostile, Class::Warrior, Vec3{ 150.f, 90.f, 0.f });
+		Unit* v = sim.GetUnit(10);
+		Unit* a = sim.GetUnit(20);
+		v->brain = nullptr; a->brain = nullptr;
+		v->hp = 9999.f; v->skills.clear();
+		a->moveSpeed = 0.f;                      // 제자리에서 쏘게 — 기하를 고정한다
+		v->facing = Vec3{ 1.f, 0.f, 0.f };
+
+		ForceMove(sim, 10, Vec3{ 600.f, 0.f, 0.f });   // 옆을 지나쳐 계속 달린다
+		ForceAttack(sim, 20, 10);
+
+		const float hp0 = v->hp;
+		bool  bHit = false;
+		int   ticks = 0;
+		float xAtHit = 0.f, yAtHit = 0.f, dx = 0.f, dy = 0.f;
+		for (int i = 0; i < 300; ++i)
+		{
+			sim.Tick(DT);
+			if (!bHit && v->hp < hp0) { bHit = true; xAtHit = v->pos.x; yAtHit = v->pos.y; }
+			if (bHit && v->pushRemaining > 0.f) ++ticks;
+			if (bHit && ticks > 0 && v->pushRemaining <= 0.f)
+			{
+				dx = v->pos.x - xAtHit;
+				dy = v->pos.y - yAtHit;
+				break;
+			}
+		}
+		printf("    옆에서 맞음: 피격 x=%.1f (때린 놈 x=150,y=90) → 밀린 dx=%.1f dy=%.1f / %d틱\n",
+			xAtHit, dx, dy, ticks);
+
+		Check(bHit,                "지나가는 중에 사거리 안에서 맞았다");
+		Check(xAtHit > 150.f,      "타격 순간 이미 때린 놈을 지나쳐 있다 (이 상황을 재현했다)");
+		Check(dx < -150.f,         "달려오던 방향의 반대로 밀렸다 (앞으로 더 통과하지 않는다)");
+		Check(fabsf(dy) < 20.f,    "옆으로 튀지 않는다 — 진행 방향의 역방향 그대로");
+	}
+
+	// (라) 🔴 **도망치다 등 뒤를 맞은 경우** — '진행 반대'가 곧 때린 놈 쪽이다.
+	//      그대로 밀면 적의 몸을 뚫고 지나간다 → 축을 뒤집어 진행 방향으로 민다.
+	//      끝 자리는 그 적의 사거리 밖이어야 한다(안 그러면 거기서 또 맞는다).
+	{
+		CombatSim sim;
+		sim.AddCommander(1); sim.AddCommander(2);
+		sim.AddUnit(10, 1, Faction::Player,  Class::Warrior, Vec3{   0.f, 0.f, 0.f });   // 도망치는 쪽
+		sim.AddUnit(20, 2, Faction::Hostile, Class::Warrior, Vec3{ -80.f, 0.f, 0.f });   // 등 뒤에서 때리는 쪽
+		Unit* v = sim.GetUnit(10);
+		Unit* a = sim.GetUnit(20);
+		v->brain = nullptr; a->brain = nullptr;
+		v->hp = 9999.f; v->skills.clear();
+		v->facing = Vec3{ 1.f, 0.f, 0.f };
+		// ⚠️ 쫓아가서 때리는 그림으로는 이 상황을 못 만든다 — `ChaseStep`은 사거리 안까지만 붙어서
+		//    **경계에 맴돌고, 한 틱만 벗어나도 선딜이 초기화된다**(`dist > attackRange` → execGauge=0).
+		//    그래서 때리는 쪽은 제자리에 두고(이속 0), 도망자를 느리게 해 선딜 0.4초 동안
+		//    사거리 안에 남아 있게 만든다(60cm/s x 0.4초 = 24cm, 시작 거리 80 → 104 < 120)
+		v->moveSpeed = 60.f;
+		a->moveSpeed = 0.f;
+
+		ForceMove(sim, 10, Vec3{ 900.f, 0.f, 0.f });   // 앞으로 도망
+		ForceAttack(sim, 20, 10);
+
+		const float hp0 = v->hp;
+		bool  bHit = false;
+		int   ticks = 0;
+		float xAtHit = 0.f, dx = 0.f, endDist = 0.f, minDist = 1e9f;
+		for (int i = 0; i < 300; ++i)
+		{
+			sim.Tick(DT);
+			if (!bHit && v->hp < hp0) { bHit = true; xAtHit = v->pos.x; }
+			if (bHit)
+			{
+				minDist = fminf(minDist, (v->pos - a->pos).Length());
+				if (v->pushRemaining > 0.f) ++ticks;
+				else if (ticks > 0) { dx = v->pos.x - xAtHit; endDist = (v->pos - a->pos).Length(); break; }
+			}
+		}
+		printf("    도망 중 등 뒤 피격: x=%.1f → 밀린 dx=%.1f / %d틱 / 끝 거리 %.1f (사거리 120) / 최소 거리 %.1f (반경합 68)\n",
+			xAtHit, dx, ticks, endDist, minDist);
+
+		Check(bHit,                "도망치는 중에 등 뒤에서 맞았다");
+		Check(dx > 150.f,          "적의 몸 쪽이 아니라 진행 방향으로 밀렸다 (몸 통과 금지)");
+		Check(minDist > 60.f,      "밀리는 동안 때린 놈의 몸을 뚫고 지나가지 않는다");
+		Check(endDist > 138.f,     "끝 자리가 그 적의 사거리 밖이다 (120 x 1.15)");
+	}
+}
+
+// ── T12. 자동 반격은 근접만 — 원거리는 명령 없이 쏘지 않는다 ──
+static void T12_NoAutoAttackForRanged()
+{
+	printf("T12 원거리 자동 반격 금지\n");
+
+	// 모든 유닛은 스폰 시 GuardBrain을 받는다(FMSimManager). 적을 어그로 반경(300) 안,
+	// 그러나 근접 사거리(120) 밖에 세우고 '명령 없이 공격하는가'를 본다.
+	auto Run = [](Class c, float enemyX, bool* outAttacked, float* outDmgDealt)
+	{
+		CombatSim sim;
+		sim.AddCommander(1); sim.AddCommander(2);
+		sim.AddUnit(10, 1, Faction::Player, c, Vec3{ 0.f, 0.f, 0.f }, std::make_unique<GuardBrain>());
+		sim.AddUnit(20, 2, Faction::Hostile, Class::Warrior, Vec3{ enemyX, 0.f, 0.f });
+		Unit* s = sim.GetUnit(10);
+		Unit* e = sim.GetUnit(20);
+		s->facing = Vec3{ 1.f, 0.f, 0.f };   // 적을 정면으로 본다(기습 규칙에 걸리지 않게)
+		s->mp = 999.f;                       // 스킬 게이팅 때문에 결과가 흐려지지 않게
+		e->brain = nullptr;                  // 적은 가만히 — 반격을 유도하지 않는다
+		e->hp = 9999.f;
+
+		const float hp0 = e->hp;
+		*outAttacked = false; *outDmgDealt = 0.f;
+		for (int i = 0; i < 300; ++i)
+		{
+			sim.Tick(DT);
+			if (s->executing) *outAttacked = true;
+		}
+		*outDmgDealt = hp0 - e->hp;
+	};
+
+	bool  aAtk, mAtk, hAtk, wAtkNear, wAtkFar;
+	float aDmg, mDmg, hDmg, wDmgNear, wDmgFar;
+	Run(Class::Archer,  200.f, &aAtk, &aDmg);        // 사거리 700 — 어그로 안
+	Run(Class::Mage,    200.f, &mAtk, &mDmg);        // 사거리 600 (ranged=false!)
+	Run(Class::Healer,  200.f, &hAtk, &hDmg);        // 사거리 500 (ranged=false!)
+	Run(Class::Warrior, 100.f, &wAtkNear, &wDmgNear);// 사거리 120 안 — 대조군
+	Run(Class::Warrior, 200.f, &wAtkFar,  &wDmgFar); // 사거리 밖 — 걸어가지 않는다
+
+	printf("    200cm 거리: 궁수 공격=%d(%.0f) / 마법사 %d(%.0f) / 힐러 %d(%.0f)\n",
+		(int)aAtk, aDmg, (int)mAtk, mDmg, (int)hAtk, hDmg);
+	printf("    전사: 100cm(사거리 안) 공격=%d(%.0f) / 200cm(사거리 밖) %d(%.0f)\n",
+		(int)wAtkNear, wDmgNear, (int)wAtkFar, wDmgFar);
+
+	Check(!aAtk && aDmg == 0.f, "궁수는 명령 없이 쏘지 않는다");
+	Check(!mAtk && mDmg == 0.f, "마법사도 쏘지 않는다 (ranged 플래그가 false라 사거리로 판정해야 한다)");
+	Check(!hAtk && hDmg == 0.f, "힐러도 공격하지 않는다");
+	Check(wAtkNear && wDmgNear > 0.f, "근접은 사거리 안의 적에게 자동 반격한다 (대조군)");
+	Check(!wAtkFar && wDmgFar == 0.f, "근접도 사거리 밖이면 걸어가지 않는다");
+
+	// 명령을 주면 원거리도 당연히 쏜다 — 금지는 '명령 없이만'이다
+	{
+		CombatSim sim;
+		sim.AddCommander(1); sim.AddCommander(2);
+		sim.AddUnit(10, 1, Faction::Player, Class::Archer, Vec3{ 0.f, 0.f, 0.f },
+			std::make_unique<GuardBrain>());
+		sim.AddUnit(20, 2, Faction::Hostile, Class::Warrior, Vec3{ 200.f, 0.f, 0.f });
+		Unit* e = sim.GetUnit(20);
+		e->brain = nullptr; e->hp = 9999.f; e->skills.clear();
+		const float hp0 = e->hp;
+		ForceAttack(sim, 10, 20);
+		for (int i = 0; i < 300; ++i) sim.Tick(DT);
+		printf("    명령을 준 궁수: 준 피해 %.0f\n", hp0 - e->hp);
+		Check(e->hp < hp0, "대상을 지정해 주면 원거리도 쏜다");
+	}
+}
+
 int main()
 {
 	T1_ShieldCounter();
@@ -550,6 +850,8 @@ int main()
 	T8_NoEndlessCircling();
 	T9_AmbushResponse();
 	T10_ContactCallbacks();
+	T11_MovingHitKnockback();
+	T12_NoAutoAttackForRanged();
 	printf("\n%s (실패 %d개)\n", g_fail ? "실패 있음" : "전부 통과", g_fail);
 	return g_fail ? 1 : 0;
 }
