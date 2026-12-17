@@ -8,20 +8,20 @@
 
 bool CombatSim::HasLineOfSight(const Vec3& from, const Vec3& to) const
 {
-	if (!_nav || !_nav->Valid()) return true;   // 격자 없음 = 전부 트임
+	if (!_nav || !_nav->Valid()) return true; // 격자 없음 = 전부 트임
 	return _nav->LineOfSight(from, to);
 }
 
 bool CombatSim::FindVantagePoint(const Unit& self, const Unit& target, Vec3& out) const
 {
 	if (!_nav || !_nav->Valid()) return false;
-	if (!self.useNavGrid)        return false;
+	if (!self.useNavGrid) return false;
 
 	int cx = 0, cy = 0;
-	_nav->WorldToCell(self.pos, cx, cy);   // 격자 밖이면 클램프된 칸이 들어온다
+	_nav->WorldToCell(self.pos, cx, cy); // 격자 밖이면 클램프된 칸이 들어온다
 
-	const int   w = _nav->Width();
-	const int   h = _nav->Height();
+	const int w = _nav->Width();
+	const int h = _nav->Height();
 	const float r2 = self.attackRange * self.attackRange;
 
 	// 가까운 링부터 본다 — 처음 찾은 링이 '가장 가까운 자리'다.
@@ -29,46 +29,46 @@ bool CombatSim::FindVantagePoint(const Unit& self, const Unit& target, Vec3& out
 	// 이 타이브레이크가 없으면 같은 입력에서 서버와 다른 자리를 골라 위치가 갈린다.
 	for (int ring = 1; ring <= VANTAGE_MAX_RING; ++ring)
 	{
-		bool     bFound  = false;
-		Vec3     best{};
-		float    bestD2  = 0.f;
-		int32_t  bestIdx = 0;
+		bool bFound = false;
+		Vec3 best{};
+		float bestD2 = 0.f;
+		int32_t bestIdx = 0;
 
 		for (int dy = -ring; dy <= ring; ++dy)
-		for (int dx = -ring; dx <= ring; ++dx)
-		{
-			// 링 테두리만 — 안쪽은 이전 링에서 이미 봤다
-			const int ax = dx < 0 ? -dx : dx;
-			const int ay = dy < 0 ? -dy : dy;
-			if ((ax > ay ? ax : ay) != ring) continue;
-
-			const int nx = cx + dx;
-			const int ny = cy + dy;
-			if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;   // 격자 밖은 '열린 지형'이라
-			if (!_nav->IsWalkable(nx, ny))              continue;   // CellToWorld가 의미를 잃는다
-
-			const Vec3  c   = _nav->CellToWorld(nx, ny);
-			const float ddx = target.pos.x - c.x;
-			const float ddy = target.pos.y - c.y;
-			const float d2  = ddx * ddx + ddy * ddy;
-
-			if (d2 > r2)                                continue;   // 거기 서도 사거리 밖
-			if (!_nav->LineOfSight(c, target.pos))      continue;   // 거기서도 가려짐
-			if (!_nav->CanWalkStraight(self.pos, c))    continue;   // 똑바로 못 가는 자리는 제외
-
-			const int32_t idx = ny * w + nx;
-			if (!bFound || d2 < bestD2 || (d2 == bestD2 && idx < bestIdx))
+			for (int dx = -ring; dx <= ring; ++dx)
 			{
-				bFound  = true;
-				best    = c;
-				bestD2  = d2;
-				bestIdx = idx;
+				// 링 테두리만 — 안쪽은 이전 링에서 이미 봤다
+				const int ax = dx < 0 ? -dx : dx;
+				const int ay = dy < 0 ? -dy : dy;
+				if ((ax > ay ? ax : ay) != ring) continue;
+
+				const int nx = cx + dx;
+				const int ny = cy + dy;
+				if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; // 격자 밖은 '열린 지형'이라
+				if (!_nav->IsWalkable(nx, ny)) continue; // CellToWorld가 의미를 잃는다
+
+				const Vec3 c = _nav->CellToWorld(nx, ny);
+				const float ddx = target.pos.x - c.x;
+				const float ddy = target.pos.y - c.y;
+				const float d2 = ddx * ddx + ddy * ddy;
+
+				if (d2 > r2) continue; // 거기 서도 사거리 밖
+				if (!_nav->LineOfSight(c, target.pos)) continue; // 거기서도 가려짐
+				if (!_nav->CanWalkStraight(self.pos, c)) continue; // 똑바로 못 가는 자리는 제외
+
+				const int32_t idx = ny * w + nx;
+				if (!bFound || d2 < bestD2 || (d2 == bestD2 && idx < bestIdx))
+				{
+					bFound = true;
+					best = c;
+					bestD2 = d2;
+					bestIdx = idx;
+				}
 			}
-		}
 
 		if (bFound)
 		{
-			best.z = self.pos.z;   // z는 상위 레이어가 지형 높이로 다시 깐다
+			best.z = self.pos.z; // z는 상위 레이어가 지형 높이로 다시 깐다
 			out = best;
 			return true;
 		}
@@ -84,14 +84,14 @@ void CombatSim::ResetNavState(Unit& u)
 	u.hasVantage = false;
 	u.vantageTimer = 0.f;
 	u.moveStuckTimer = 0.f;
-	u.moveProgDist   = -1.f;   // 새 목표 — 지난 명령의 남은 거리와 비교하면 안 된다
+	u.moveProgDist = -1.f; // 새 목표 — 지난 명령의 남은 거리와 비교하면 안 된다
 }
 
 void CombatSim::BuildPath(const Unit& u, Command& cmd) const
 {
-	if (!_nav || !_nav->Valid()) return;   // 격자 없음 — 요청 경로를 그대로 쓴다
-	if (!u.useNavGrid)           return;
-	if (cmd.waypoints.empty())   return;
+	if (!_nav || !_nav->Valid()) return; // 격자 없음 — 요청 경로를 그대로 쓴다
+	if (!u.useNavGrid) return;
+	if (cmd.waypoints.empty()) return;
 
 	std::vector<Vec3> routed;
 	routed.reserve(cmd.waypoints.size() * 2);
@@ -102,7 +102,7 @@ void CombatSim::BuildPath(const Unit& u, Command& cmd) const
 	for (const Vec3& wp : cmd.waypoints)
 	{
 		if (!_nav->FindPath(at, wp, leg))
-			break;   // 여기부터 길이 없다 — 앞 구간까지만 살린다
+			break; // 여기부터 길이 없다 — 앞 구간까지만 살린다
 
 		for (const Vec3& p : leg) routed.push_back(p);
 		if (!leg.empty()) at = leg.back();
@@ -119,21 +119,21 @@ void CombatSim::BuildPath(const Unit& u, Command& cmd) const
 Vec3 CombatSim::ResolveStep(const Unit& u, const Vec3& desired) const
 {
 	// z는 Sim의 판정에 쓰이지 않는다(상위 레이어가 지형 높이로 다시 깐다) — 그대로 들고 간다
-	const Vec3 want{ desired.x, desired.y, u.pos.z };
+	const Vec3 want{desired.x, desired.y, u.pos.z};
 
-	if (!_nav || !_nav->Valid())     return want;
-	if (!u.useNavGrid)               return want;
-	if (_nav->IsWalkableAt(want))    return want;
+	if (!_nav || !_nav->Valid()) return want;
+	if (!u.useNavGrid) return want;
+	if (_nav->IsWalkableAt(want)) return want;
 
 	// 벽에 닿았다 — 축을 하나씩 떼어 미끄러진다.
 	// 경로가 최신이면 거의 안 타지만, 추격처럼 직선으로 밀고 들어갈 때 벽에 끼는 걸 막아 준다.
-	const Vec3 slideX{ desired.x, u.pos.y, u.pos.z };
-	if (_nav->IsWalkableAt(slideX))  return slideX;
+	const Vec3 slideX{desired.x, u.pos.y, u.pos.z};
+	if (_nav->IsWalkableAt(slideX)) return slideX;
 
-	const Vec3 slideY{ u.pos.x, desired.y, u.pos.z };
-	if (_nav->IsWalkableAt(slideY))  return slideY;
+	const Vec3 slideY{u.pos.x, desired.y, u.pos.z};
+	if (_nav->IsWalkableAt(slideY)) return slideY;
 
-	return u.pos;   // 완전히 막힘 → 제자리
+	return u.pos; // 완전히 막힘 → 제자리
 }
 
 Vec3 CombatSim::LastWalkableAlong(const Vec3& from, const Vec3& to) const
@@ -145,8 +145,8 @@ Vec3 CombatSim::LastWalkableAlong(const Vec3& from, const Vec3& to) const
 	const float len = d.Length();
 	if (len <= 0.f) return from;
 
-	const Vec3  dir  = d.Normalized();
-	const float inc  = _nav->CellSize() * 0.5f;   // 반 칸씩 — 얇은 벽을 건너뛰지 않을 정도로 촘촘히
+	const Vec3 dir = d.Normalized();
+	const float inc = _nav->CellSize() * 0.5f; // 반 칸씩 — 얇은 벽을 건너뛰지 않을 정도로 촘촘히
 
 	Vec3 best = from;
 	for (float t = inc; t <= len; t += inc)
@@ -187,14 +187,14 @@ void CombatSim::ChaseStep(Unit& u, const Vec3& goal, float dt)
 	// 우회가 필요하다. 대상이 움직이므로 간격을 두고 경로를 다시 깐다.
 	if (u.navPath.empty() || u.navIndex >= (int)u.navPath.size() || u.repathTimer <= 0.f)
 	{
-		u.repathTimer = REPATH_INTERVAL;   // 실패해도 간격은 둔다 — 매 틱 재시도하면 A*가 틱을 먹는다
+		u.repathTimer = REPATH_INTERVAL; // 실패해도 간격은 둔다 — 매 틱 재시도하면 A*가 틱을 먹는다
 		if (_nav->FindPath(u.pos, goal, u.navPath))
 			u.navIndex = 0;
 		else
 		{
 			u.navPath.clear();
 			u.navIndex = 0;
-			return;                        // 갈 길이 없다 — 이번 틱은 제자리
+			return; // 갈 길이 없다 — 이번 틱은 제자리
 		}
 	}
 
@@ -222,7 +222,7 @@ void CombatSim::ChaseStep(Unit& u, const Vec3& goal, float dt)
 // 명령 완료/해제 공통 뒤처리. 한 곳에 모아 둬야 '완료'와 '해제'의 뒤처리가 갈리지 않는다
 void CombatSim::AdvanceCommand(Unit& u)
 {
-	if (!u.reserveQueue.empty())             // 예약 승격
+	if (!u.reserveQueue.empty()) // 예약 승격
 	{
 		u.current = std::move(u.reserveQueue.front());
 		u.reserveQueue.pop_front();
@@ -234,7 +234,7 @@ void CombatSim::AdvanceCommand(Unit& u)
 	}
 	else
 	{
-		u.executing = false;                 // Idle
+		u.executing = false; // Idle
 	}
 }
 
@@ -244,7 +244,7 @@ void CombatSim::ReleaseCommand(Unit& u)
 
 	// OnCommandComplete는 부르지 않는다 — 완료가 아니라 끊긴 것이다.
 	// (지금 UE 레이어는 이 이벤트를 무시하지만, 나중에 '완료' UI가 붙으면 거짓 신호가 된다)
-	u.execGauge   = 0.f;
+	u.execGauge = 0.f;
 	u.attackFired = false;
 	AdvanceCommand(u);
 }
@@ -254,8 +254,8 @@ void CombatSim::ReleaseCommand(Unit& u)
 bool CombatSim::IsPushingThrough(const Unit& u)
 {
 	if (!u.alive || !u.executing) return false;
-	if (u.stunRemaining > 0.f)    return false;
-	if (u.defendStance)           return false;   // 버티는 중 — 전진이 아니다
+	if (u.stunRemaining > 0.f) return false;
+	if (u.defendStance) return false; // 버티는 중 — 전진이 아니다
 
 	// 근접 브루저만. 암살자는 막히면 물러나고(TryAssassinEvade, §7),
 	// 원거리는 애초에 비집고 들어갈 일이 없다
@@ -268,32 +268,33 @@ bool CombatSim::IsPushingThrough(const Unit& u)
 bool CombatSim::IsAssassinOnApproach(const Unit& u)
 {
 	if (u.unitClass != Class::Assassin) return false;
-	if (!u.alive || !u.executing)       return false;
-	if (u.stunRemaining > 0.f)          return false;
+	if (!u.alive || !u.executing) return false;
+	if (u.stunRemaining > 0.f) return false;
 	return u.current.type == CommandType::Move || u.current.type == CommandType::Attack;
 }
 
 void CombatSim::CancelAndStop(Unit& u)
 {
-	u.executing   = false;
-	u.execGauge   = 0.f;
+	u.executing = false;
+	u.execGauge = 0.f;
 	u.attackFired = false;
-	u.reserveQueue.clear();     // 예약까지 비운다 — 이게 '해제'와 '취소'의 차이다
+	u.reserveQueue.clear(); // 예약까지 비운다 — 이게 '해제'와 '취소'의 차이다
 	ResetNavState(u);
 }
 
 void CombatSim::TryAssassinEvade(Unit& assassin, Unit& blocker)
 {
 	if (!IsAssassinOnApproach(assassin)) return;
-	if (!blocker.alive)                  return;   // 반격에 죽었다 — 시체는 길을 막지 않는다
-	if (assassin.pushRemaining  > 0.f)   return;   // 이미 물러나는 중
-	if (assassin.contactCd > 0.f)        return;   // 방금 회피했다 — 매 틱 튀지 않게
+	if (!blocker.alive) return; // 반격에 죽었다 — 시체는 길을 막지 않는다
+	if (assassin.pushRemaining > 0.f) return; // 이미 물러나는 중
+	if (assassin.contactCd > 0.f) return; // 방금 회피했다 — 매 틱 튀지 않게
 
 	// 노리던 대상 본인과 닿은 건 회피 대상이 아니다. 찌르려던 상대에게서 물러날 이유가 없고,
 	// 물러나면 공격이 영원히 성립하지 않는다.
 	// (보통은 사거리 120에서 때리므로 몸 반경(60)까지 붙지 않지만, 밀려서 겹칠 수 있다)
 	if (assassin.current.type == CommandType::Attack
-		&& assassin.current.targetId == blocker.id) return;
+		&& assassin.current.targetId == blocker.id)
+		return;
 
 	assassin.contactCd = CONTACT_CD;
 
@@ -301,16 +302,16 @@ void CombatSim::TryAssassinEvade(Unit& assassin, Unit& blocker)
 	// 그 자리에서 바로 다시 맞붙는다(= 물러난 의미가 없다).
 	const float dx = assassin.pos.x - blocker.pos.x;
 	const float dy = assassin.pos.y - blocker.pos.y;
-	const float d  = sqrtf(dx * dx + dy * dy);
+	const float d = sqrtf(dx * dx + dy * dy);
 
-	const float want     = assassin.bodyRadius + blocker.bodyRadius;
+	const float want = assassin.bodyRadius + blocker.bodyRadius;
 	const float goalDist = std::max(want + EVADE_CLEARANCE, assassin.attackRange * EVADE_RANGE_MARGIN);
 
 	// 여기서 옮기지 않고 '밀리는 중' 상태만 심는다 — 실제 이동은 DrivePushback이
 	// 몇 프레임에 걸쳐 민다. 한 틱에 138cm를 옮기면 순간이동으로 보인다.
 	// 회피는 제 발로 물러나는 것이므로 **가는 쪽을 보고** 달린다(넉백과 다른 점).
 	StartPushback(assassin, AwayDir(assassin, blocker.pos, blocker.id), blocker.pos,
-		std::max(goalDist - d, 0.f), assassin.moveSpeed * EVADE_SPEED_MULT, /*bLookWhilePushed*/ true);
+	              std::max(goalDist - d, 0.f), assassin.moveSpeed * EVADE_SPEED_MULT, /*bLookWhilePushed*/ true);
 
 	if (OnEvade) OnEvade(assassin.id, blocker.id);
 
@@ -334,9 +335,9 @@ const Skill* CombatSim::ActiveDefense(const Unit& u)
 void CombatSim::TryShieldCounter(Unit& pusher, Unit& blocker)
 {
 	if (!IsPushingThrough(pusher)) return;
-	if (pusher.contactCd > 0.f)    return;   // 방금 받아쳤다 — 갈아버리지 않게
-	if (!blocker.defendStance)     return;
-	if (!ActiveDefense(blocker))   return;   // 방어 태세라도 막을 스킬이 없으면 방패가 아니다
+	if (pusher.contactCd > 0.f) return; // 방금 받아쳤다 — 갈아버리지 않게
+	if (!blocker.defendStance) return;
+	if (!ActiveDefense(blocker)) return; // 방어 태세라도 막을 스킬이 없으면 방패가 아니다
 
 	pusher.contactCd = CONTACT_CD;
 
@@ -348,9 +349,9 @@ void CombatSim::TryShieldCounter(Unit& pusher, Unit& blocker)
 	// 일반 피격과 같은 길(ResolveHit)로 보낸다: 밀고 들어온 쪽은 방패를 보고 있으므로 정면이고,
 	// 전사라면 패링으로 받아칠 수 있다. 후면 크리·사망 처리도 공짜로 따라온다.
 	const float dmg = blocker.attackDamage * CONTACT_COUNTER_MULT;
-	if (ResolveHit(pusher, blocker.pos, dmg)) return;   // 반격에 죽었다 — 스턴·해제는 의미 없음
+	if (ResolveHit(pusher, blocker.pos, dmg)) return; // 반격에 죽었다 — 스턴·해제는 의미 없음
 
-	// 경미한 행동 불가 → 진행 중 명령 '해제'(§7 상태이상 ↔ 명령).
+	// 넉백
 	// 예약은 남긴다 — 전부 버리는 '취소'는 상태이상 등급 체계가 생길 때 상급 쪽에서.
 	pusher.stunRemaining = std::max(pusher.stunRemaining, CONTACT_STUN);
 	if (OnStunned) OnStunned(pusher.id, CONTACT_STUN);
@@ -361,62 +362,27 @@ Vec3 CombatSim::AwayDir(const Unit& u, const Vec3& fromPos, uint64_t saltId)
 {
 	const float dx = u.pos.x - fromPos.x;
 	const float dy = u.pos.y - fromPos.y;
-	const float d  = sqrtf(dx * dx + dy * dy);
-	if (d > 1e-4f) return Vec3{ dx / d, dy / d, 0.f };
+	const float d = sqrtf(dx * dx + dy * dy);
+	if (d > 1e-4f) return Vec3{dx / d, dy / d, 0.f};
 
 	// 좌표가 완전히 같다 — 방향을 뽑을 수 없다. id로 각도를 정해 고정적으로 흩는다
-	const uint32_t h   = (uint32_t)(u.id * 2654435761u) ^ (uint32_t)(saltId * 40503u);
-	const float    ang = (float)(h % 3600u) * 0.0017453293f;
-	return Vec3{ cosf(ang), sinf(ang), 0.f };
-}
-
-Vec3 CombatSim::TravelDir(const Unit& u)
-{
-	// 이동 수행부(`Tick`의 Move)가 매 틱 `facing = 실제 한 걸음 방향`으로 갱신한다 —
-	// 경유지 직선이 아니라 우회 경로까지 반영된 '지금 달리고 있는 방향'이 여기 들어 있다.
-	if (!u.executing || u.current.type != CommandType::Move) return Vec3{ 0.f, 0.f, 0.f };
-
-	Vec3 f{ u.facing.x, u.facing.y, 0.f };
-	const float len = f.Length();
-	return (len > 1e-4f) ? Vec3{ f.x / len, f.y / len, 0.f } : Vec3{ 0.f, 0.f, 0.f };
-}
-
-// 점 c에서 선분 [p, p + dir*len]까지의 최단 거리(평면). dir은 정규화돼 있어야 한다
-static float SegPointDist2D(const Vec3& p, const Vec3& dir, float len, const Vec3& c)
-{
-	const float fx = c.x - p.x;
-	const float fy = c.y - p.y;
-	float t = fx * dir.x + fy * dir.y;
-	t = std::max(0.f, std::min(len, t));                 // 선분 밖이면 끝점으로 잘린다
-	const float gx = p.x + dir.x * t - c.x;
-	const float gy = p.y + dir.y * t - c.y;
-	return sqrtf(gx * gx + gy * gy);
+	const uint32_t h = (uint32_t)(u.id * 2654435761u) ^ (uint32_t)(saltId * 40503u);
+	const float ang = (float)(h % 3600u) * 0.0017453293f;
+	return Vec3{cosf(ang), sinf(ang), 0.f};
 }
 
 void CombatSim::PlanKnockback(const Unit& target, const Unit* attacker, const Vec3& fromPos,
-	uint64_t attackerId, Vec3& outDir, float& outDist) const
+                              uint64_t attackerId, Vec3& outDir, float& outDist) const
 {
 	outDist = KNOCKBACK_DIST;
-
-	// 기본 방향 — 달려오던 방향의 반대. 못 뽑으면(막 멈춘 경우 등) 때린 놈에서 멀어지는 쪽
-	outDir = TravelDir(target) * -1.f;
-	if (outDir.Length() <= 1e-4f)
-	{
-		outDir = AwayDir(target, fromPos, attackerId);
-		if (!attacker) return;
-	}
+	// 기본 방향 — **때린 놈이 휘두른 방향**(Unit::swingDir, 선딜 시작 때 겨눈 쪽).
+	// 판정 호(SWING_ARC_COS) 안에서만 맞으므로 대상은 항상 이 방향의 앞쪽에 있다 →
+	// 정면으로 달려들다 맞으면 뒤로, 도망치다 등을 맞으면 앞으로 밀린다(어느 쪽이든 때린 놈에서 멀어진다).
+	// swingDir이 없으면(이론상 없음 — 방어용) 때린 놈에서 멀어지는 쪽
+	outDir = (attacker && attacker->swingDir.Length() > 1e-4f)
+		? attacker->swingDir
+		: AwayDir(target, fromPos, attackerId);
 	if (!attacker) return;      // 때린 놈을 모르면 보정 없이 고정 거리로 민다
-
-	// ① 몸 통과 금지 — 그대로 밀면 때린 놈의 몸을 관통하는가(도망치다 등 뒤를 맞은 상황).
-	//    축을 뒤집어 진행 방향으로 민다: 어느 쪽이든 맞은 쪽에서 멀어지고, 이동 축을 벗어나지 않는다.
-	//
-	// 🔴 '지금보다 더 가까워지면서' 몸 안으로 들어가는 경우만 본다. 몸 반경만 보면
-	//    **이미 몸이 닿은 상태**(정면으로 달려들어 맞은 흔한 경우)에서 출발점이 반경 안이라
-	//    항상 뒤집혀서, 뒤로 밀려야 할 유닛이 적을 뚫고 앞으로 날아간다.
-	const float bodies = target.bodyRadius + attacker->bodyRadius;
-	const float dNow   = (target.pos - attacker->pos).Length();
-	const float dMin   = SegPointDist2D(target.pos, outDir, outDist, attacker->pos);
-	if (dMin < std::min(bodies, dNow)) outDir = outDir * -1.f;
 
 	// ② 사거리 밖 보장 — 끝 자리가 R 밖이 되는 최소 거리 t를 구한다.
 	//    |f + t·d| = R  →  t² + 2(f·d)t + (|f|² - R²) = 0, f = 내 위치 - 때린 놈 위치.
@@ -434,25 +400,26 @@ void CombatSim::PlanKnockback(const Unit& target, const Unit* attacker, const Ve
 }
 
 void CombatSim::StartPushback(Unit& u, const Vec3& dir, const Vec3& lookPos,
-	float dist, float speed, bool bLookWhilePushed)
+                              float dist, float speed, bool bLookWhilePushed)
 {
 	if (dist <= 0.f || speed <= 0.f) return;
 
-	Vec3 d{ dir.x, dir.y, 0.f };
+	Vec3 d{dir.x, dir.y, 0.f};
 	const float len = d.Length();
-	if (len <= 1e-4f) return;            // 방향이 없으면 밀지 않는다 — 호출부가 대체 방향을 준다
+	if (len <= 1e-4f) return; // 방향이 없으면 밀지 않는다 — 호출부가 대체 방향을 준다
 
-	u.pushDir       = Vec3{ d.x / len, d.y / len, 0.f };
+	u.pushDir = Vec3{d.x / len, d.y / len, 0.f};
 	u.pushRemaining = dist;
-	u.pushSpeed     = speed;
-	u.pushLookDir   = bLookWhilePushed;
+	u.pushSpeed = speed;
+	u.pushLookDir = bLookWhilePushed;
 
 	// 다 밀린 뒤엔 때린 놈 / 막은 놈을 본다. 밀 방향의 반대가 아니라 **그 지점을 향해** 잡는다 —
 	// 넉백은 밀 방향을 이동 방향에서 뽑으므로 둘이 더 이상 같은 선이 아니다
-	Vec3 look{ lookPos.x - u.pos.x, lookPos.y - u.pos.y, 0.f };
+	Vec3 look{lookPos.x - u.pos.x, lookPos.y - u.pos.y, 0.f};
 	const float lookLen = look.Length();
-	u.pushFaceAfter = (lookLen > 1e-4f) ? Vec3{ look.x / lookLen, look.y / lookLen, 0.f }
-	                                   : (u.pushDir * -1.f);
+	u.pushFaceAfter = (lookLen > 1e-4f)
+		                  ? Vec3{look.x / lookLen, look.y / lookLen, 0.f}
+		                  : (u.pushDir * -1.f);
 }
 
 void CombatSim::DrivePushback(float dt)
@@ -466,16 +433,26 @@ void CombatSim::DrivePushback(float dt)
 		if (u.pushRemaining <= 0.f) continue;
 
 		// 죽거나 스턴에 걸리면 밀리기를 버린다 — 스턴 중에 미끄러지면 안 된다
-		if (!u.alive || u.stunRemaining > 0.f) { u.pushRemaining = 0.f; continue; }
+		if (!u.alive || u.stunRemaining > 0.f)
+		{
+			u.pushRemaining = 0.f;
+			continue;
+		}
 
 		// 새 명령이 들어왔으면 명령이 이긴다 — 플레이어가 다시 보낸 걸 밀기가 덮으면 안 된다.
 		// 🔴 그래서 '밀고 멈추는' 쪽은 ReleaseCommand가 아니라 CancelAndStop을 써야 한다:
 		//    ReleaseCommand는 안에서 AdvanceCommand를 부르고, 예약이 있으면 그 자리에서
 		//    승격시켜 executing=true로 만든다 → 여기서 밀기가 즉시 0이 되어 한 프레임도 안 보인다.
-		if (u.executing) { u.pushRemaining = 0.f; continue; }
+		//    단, 경직 중엔 새 명령이 어차피 수행되지 않으므로 밀림을 끝까지 보여 준다 —
+		//    안 그러면 넉백 0.22초 사이 다시 클릭하는 순간 밀림이 사라지고 그 자리에 선다.
+		if (u.executing && u.staggerRemaining <= 0.f)
+		{
+			u.pushRemaining = 0.f;
+			continue;
+		}
 
-		const float step   = std::min(u.pushRemaining, u.pushSpeed * dt);
-		const Vec3  before = u.pos;
+		const float step = std::min(u.pushRemaining, u.pushSpeed * dt);
+		const Vec3 before = u.pos;
 
 		u.pos = ResolveStep(u, u.pos + u.pushDir * step);
 
@@ -490,7 +467,7 @@ void CombatSim::DrivePushback(float dt)
 		if (u.pushRemaining <= 0.f)
 		{
 			u.pushRemaining = 0.f;
-			u.facing = u.pushFaceAfter;   // 다 밀렸으면 때린 놈 / 막은 놈 쪽으로 돌아선다
+			u.facing = u.pushFaceAfter; // 다 밀렸으면 때린 놈 / 막은 놈 쪽으로 돌아선다
 		}
 	}
 }
@@ -509,7 +486,7 @@ void CombatSim::ResolveContacts(float dt)
 	if (_pushList.size() < 2) return;
 
 	std::sort(_pushList.begin(), _pushList.end(),
-		[](const Unit* a, const Unit* b) { return a->id < b->id; });
+	          [](const Unit* a, const Unit* b) { return a->id < b->id; });
 
 	const size_t n = _pushList.size();
 	for (size_t i = 0; i + 1 < n; ++i)
@@ -519,13 +496,13 @@ void CombatSim::ResolveContacts(float dt)
 			Unit& a = *_pushList[i];
 			Unit& b = *_pushList[j];
 
-			if (!a.alive || !b.alive)   continue;   // 이 패스 안에서 반격에 죽을 수 있다
-			if (a.faction == b.faction) continue;   // 반격·회피는 적에게만 (아군 사이는 그냥 밀린다)
+			if (!a.alive || !b.alive) continue; // 이 패스 안에서 반격에 죽을 수 있다
+			if (a.faction == b.faction) continue; // 반격·회피는 적에게만 (아군 사이는 그냥 밀린다)
 
 			const float want = a.bodyRadius + b.bodyRadius;
 			const float dx = b.pos.x - a.pos.x;
 			const float dy = b.pos.y - a.pos.y;
-			if (dx * dx + dy * dy >= want * want) continue;   // 안 닿음
+			if (dx * dx + dy * dy >= want * want) continue; // 안 닿음
 
 			// 양쪽 다 본다 — 서로 방어 태세일 수도, 서로 밀고 들어올 수도 있다
 			TryShieldCounter(a, b);
@@ -556,10 +533,10 @@ void CombatSim::SeparateUnits(float dt)
 	if (_pushList.size() < 2) return;
 
 	std::sort(_pushList.begin(), _pushList.end(),
-		[](const Unit* a, const Unit* b) { return a->id < b->id; });
+	          [](const Unit* a, const Unit* b) { return a->id < b->id; });
 
 	const size_t n = _pushList.size();
-	_pushDelta.assign(n, Vec3{ 0.f, 0.f, 0.f });
+	_pushDelta.assign(n, Vec3{0.f, 0.f, 0.f});
 
 	// 전부 대 전부. 전장 유닛이 수십 명 규모라 이걸로 충분하다 —
 	// 수백 명이 되면 격자 버킷으로 바꿀 자리가 여기다.
@@ -574,13 +551,13 @@ void CombatSim::SeparateUnits(float dt)
 			const float dx = b.pos.x - a.pos.x;
 			const float dy = b.pos.y - a.pos.y;
 			const float d2 = dx * dx + dy * dy;
-			if (d2 >= want * want) continue;   // 안 겹침
+			if (d2 >= want * want) continue; // 안 겹침
 
-			Vec3  dir;
+			Vec3 dir;
 			float d = sqrtf(d2);
 			if (d > 1e-4f)
 			{
-				dir = Vec3{ dx / d, dy / d, 0.f };
+				dir = Vec3{dx / d, dy / d, 0.f};
 			}
 			else
 			{
@@ -588,18 +565,18 @@ void CombatSim::SeparateUnits(float dt)
 				// id로 각도를 정해 고정적으로 흩는다. 난수를 쓰면 _rng가 돌아가
 				// 같은 입력에서 전투 판정(방어/불복종)까지 달라진다.
 				const uint32_t h = (uint32_t)(a.id * 2654435761u) ^ (uint32_t)(b.id * 40503u);
-				const float    ang = (float)(h % 3600u) * 0.0017453293f;   // 0.1도 단위
-				dir = Vec3{ cosf(ang), sinf(ang), 0.f };
+				const float ang = (float)(h % 3600u) * 0.0017453293f; // 0.1도 단위
+				dir = Vec3{cosf(ang), sinf(ang), 0.f};
 				d = 0.f;
 			}
 
 			// 질량 = 반경². 큰 쪽이 덜 밀린다(탱커가 버티는 느낌).
 			// '밀치고 전진' 중인 근접 브루저는 질량 배수를 받아 거의 밀리지 않는다 —
 			// 진형을 비집고 들어가는 느낌이 여기서 나온다(§7). 둘 다 밀고 들어오면 배수가 상쇄돼 예전과 같다.
-			const float ma  = a.bodyRadius * a.bodyRadius * (IsPushingThrough(a) ? PUSH_THROUGH_MASS : 1.f);
-			const float mb  = b.bodyRadius * b.bodyRadius * (IsPushingThrough(b) ? PUSH_THROUGH_MASS : 1.f);
+			const float ma = a.bodyRadius * a.bodyRadius * (IsPushingThrough(a) ? PUSH_THROUGH_MASS : 1.f);
+			const float mb = b.bodyRadius * b.bodyRadius * (IsPushingThrough(b) ? PUSH_THROUGH_MASS : 1.f);
 			const float sum = ma + mb;
-			const float shareA = (sum > 0.f) ? (mb / sum) : 0.5f;   // a가 받는 몫
+			const float shareA = (sum > 0.f) ? (mb / sum) : 0.5f; // a가 받는 몫
 
 			const float push = (want - d) * PUSH_RATE;
 			_pushDelta[i] = _pushDelta[i] - dir * (push * shareA);
@@ -629,7 +606,8 @@ void CombatSim::SeparateUnits(float dt)
 // <summary>
 // 등록: Unit. id는 외부에서 발급, Sim은 단순 등록만. Brain은 move로 소유권 이전.
 // </summary>
-Unit& CombatSim::AddUnit(uint64_t id, uint64_t ownerId, Faction faction, Class cls, const Vec3& pos, std::unique_ptr<Brain> brain)
+Unit& CombatSim::AddUnit(uint64_t id, uint64_t ownerId, Faction faction, Class cls, const Vec3& pos,
+                         std::unique_ptr<Brain> brain)
 {
 	Unit u;
 	u.id = id;
@@ -637,26 +615,26 @@ Unit& CombatSim::AddUnit(uint64_t id, uint64_t ownerId, Faction faction, Class c
 	u.faction = faction;
 	u.unitClass = cls;
 
-	ClassStats st = GetClassStats(cls);          // ★ 주입은 emplace(이동) '전에' 해야 저장 유닛에 반영됨
-	u.moveSpeed       = st.moveSpeed;
-	u.attackRange     = st.attackRange;
-	u.ranged          = st.ranged;
-	u.attackPreDelay  = st.attackPreDelay;
+	ClassStats st = GetClassStats(cls); // ★ 주입은 emplace(이동) '전에' 해야 저장 유닛에 반영됨
+	u.moveSpeed = st.moveSpeed;
+	u.attackRange = st.attackRange;
+	u.ranged = st.ranged;
+	u.attackPreDelay = st.attackPreDelay;
 	u.attackPostDelay = st.attackPostDelay;
-	u.attackDamage    = st.attackDamage;
-	u.maxHp           = st.maxHp;
-	u.hp              = st.maxHp;   // 시작 체력 = 최대
-	u.bodyRadius      = st.bodyRadius;
-	u.skills          = GetClassSkills(cls);
-	u.cost            = st.cost;
-	u.turnGauge       = u.turnMax;   // 턴테이블을 채워 시작 — 전투 시작 직후 첫 명령이 바로 먹힌다
+	u.attackDamage = st.attackDamage;
+	u.maxHp = st.maxHp;
+	u.hp = st.maxHp; // 시작 체력 = 최대
+	u.bodyRadius = st.bodyRadius;
+	u.skills = GetClassSkills(cls);
+	u.cost = st.cost;
+	u.turnGauge = u.turnMax; // 턴테이블을 채워 시작 — 전투 시작 직후 첫 명령이 바로 먹힌다
 	if (auto cit = _commanders.find(ownerId); cit != _commanders.end())
-		cit->second.usedCost += u.cost;   // 지휘관 소속이면 코스트 합산 (★ emplace 전에!)
+		cit->second.usedCost += u.cost; // 지휘관 소속이면 코스트 합산 (★ emplace 전에!)
 
 	u.pos = pos;
-	u.brain = std::move(brain);                 // 소유권 이전
+	u.brain = std::move(brain); // 소유권 이전
 
-	auto [it, ok] = _units.emplace(id, std::move(u));  // Unit은 이동전용 → move
+	auto [it, ok] = _units.emplace(id, std::move(u)); // Unit은 이동전용 → move
 	return it->second;
 }
 
@@ -670,8 +648,8 @@ void CombatSim::ApplyEquipment(uint64_t id, const uint32_t (&equip)[EQUIP_SLOT_C
 	if (!u) return;
 	const EquipBonus b = SumEquipBonus(equip);
 	u->attackDamage += b.atk;
-	u->maxHp        += b.hp;
-	u->hp           += b.hp;
+	u->maxHp += b.hp;
+	u->hp += b.hp;
 }
 
 // <summary>
@@ -719,7 +697,9 @@ Unit* CombatSim::GetUnit(uint64_t id)
 // 결정적 난수 [0,1) — xorshift32 (std::rand 대신 → 나중에 서버/클라 동일 결과)
 float CombatSim::Rand01()
 {
-	_rng ^= _rng << 13; _rng ^= _rng >> 17; _rng ^= _rng << 5;
+	_rng ^= _rng << 13;
+	_rng ^= _rng >> 17;
+	_rng ^= _rng << 5;
 	return (_rng & 0xFFFFFFu) / 16777216.f;
 }
 
@@ -738,11 +718,11 @@ DefenseKind CombatSim::TryDefend(Unit& defender)
 	for (auto& s : defender.skills)
 	{
 		if (s.category != SkillCategory::Passive) continue;
-		if (s.type     != SkillType::Defense)     continue;
-		if (s.cdRemaining > 0.f)                  continue;   // 쿨다운 중 → 방어 불가
+		if (s.type != SkillType::Defense) continue;
+		if (s.cdRemaining > 0.f) continue; // 쿨다운 중 → 방어 불가
 		if (Rand01() < s.chance)
 		{
-			s.cdRemaining = s.cooldown;                       // 방어 성공 → 쿨다운 시작
+			s.cdRemaining = s.cooldown; // 방어 성공 → 쿨다운 시작
 			return s.defenseKind;
 		}
 	}
@@ -768,7 +748,7 @@ CommandResult CombatSim::IssueCommand(uint64_t unitId, Command cmd, bool reserve
 		if (cit == _commanders.end() || cit->second.cmdGauge < ISSUE_COST)
 			return CommandResult::Rejected;
 		cit->second.cmdGauge -= ISSUE_COST;
-		u->turnGauge = 0.f;   // 턴 소모 — 아래 불복종으로 날아가도 소모된 것으로 친다
+		u->turnGauge = 0.f; // 턴 소모 — 아래 불복종으로 날아가도 소모된 것으로 친다
 
 		// Cost 초과 -> 용병 불복종 (게이지는 이미 소모됨)
 		Commander& cm = cit->second;
@@ -776,7 +756,7 @@ CommandResult CombatSim::IssueCommand(uint64_t unitId, Command cmd, bool reserve
 		if (over > 0.f)
 		{
 			float disobey = std::min(DISOBEY_MAX, (over / cm.costBudget) * DISOBEY_SLOPE);
-			if (Rand01() < disobey) return CommandResult::Disobeyed;   // 용병이 명령 무시
+			if (Rand01() < disobey) return CommandResult::Disobeyed; // 용병이 명령 무시
 		}
 	}
 
@@ -790,16 +770,16 @@ CommandResult CombatSim::IssueCommand(uint64_t unitId, Command cmd, bool reserve
 
 	if (reserve)
 	{
-		u->reserveQueue.push_back(std::move(cmd));   // 명시적 예약만 큐 적재
+		u->reserveQueue.push_back(std::move(cmd)); // 명시적 예약만 큐 적재
 		return CommandResult::Queued;
 	}
 
-	u->current = std::move(cmd);                 // 즉시 대체(인터럽트)
+	u->current = std::move(cmd); // 즉시 대체(인터럽트)
 	u->executing = true;
 	u->execGauge = 0.f;
 	u->curWaypoint = 0;
 	u->attackFired = false;
-	ResetNavState(*u);                           // 지난 명령의 우회 경로를 물고 가지 않게
+	ResetNavState(*u); // 지난 명령의 우회 경로를 물고 가지 않게
 	// 정책(확정): 기존 예약 큐는 유지(리셋 안 함)
 	return CommandResult::Accepted;
 }
@@ -814,10 +794,10 @@ CommandResult CombatSim::CancelCommand(uint64_t unitId, uint32_t slotId)
 		if (it->slotId == slotId)
 		{
 			u->reserveQueue.erase(it);
-			return CommandResult::Cancelled;          // 예약 슬롯 제거
+			return CommandResult::Cancelled; // 예약 슬롯 제거
 		}
 	}
-	return CommandResult::Rejected;                   // 이미 수행 중(current) → 취소 불가
+	return CommandResult::Rejected; // 이미 수행 중(current) → 취소 불가
 }
 
 void CombatSim::CancelAllReserved(uint64_t unitId)
@@ -844,6 +824,8 @@ void CombatSim::Tick(float dt)
 	{
 		if (u.stunRemaining > 0.f)
 			u.stunRemaining = std::max(0.f, u.stunRemaining - dt);
+		if (u.staggerRemaining > 0.f)
+			u.staggerRemaining = std::max(0.f, u.staggerRemaining - dt);
 		if (u.contactCd > 0.f)
 			u.contactCd = std::max(0.f, u.contactCd - dt);
 	}
@@ -855,17 +837,21 @@ void CombatSim::Tick(float dt)
 		u.turnGauge = u.alive ? std::min(u.turnMax, u.turnGauge + u.turnRate * dt) : 0.f;
 
 	// 2) 의사결정 — brain 있는 유닛만(AI). 사람 조종은 brain==null → 건너뜀.
-	_aiIssuing = true;                     // 이 구간의 IssueCommand는 AI 명령 → 게이지 무소모
+	_aiIssuing = true; // 이 구간의 IssueCommand는 AI 명령 → 게이지 무소모
 	for (auto& [id, u] : _units)
-		if (u.brain && u.alive)            // 사망자는 판단하지 않는다 (죽은 채 스폰된 용병 포함)
+		if (u.brain && u.alive) // 사망자는 판단하지 않는다 (죽은 채 스폰된 용병 포함)
 			u.brain->Decide(*this, u, dt);
 	_aiIssuing = false;
 
 	// 3) 명령 수행
 	for (auto& [id, u] : _units)
 	{
-		if (!u.alive) { u.executing = false; continue; }   // 사망 → 행동 정지
-		if (u.stunRemaining > 0.f) continue;               // 스턴 중 행동 불가
+		if (!u.alive)
+		{
+			u.executing = false;
+			continue;
+		} // 사망 → 행동 정지
+		if (u.stunRemaining > 0.f || u.staggerRemaining > 0.f) continue; // 스턴·경직 중 행동 불가
 		if (!u.executing) continue;
 		u.execGauge += EXEC_RATE * dt;
 
@@ -873,314 +859,355 @@ void CombatSim::Tick(float dt)
 		switch (u.current.type)
 		{
 		case CommandType::Move:
-		{
-			if (u.defendStance) break;   // 방어 태세 중엔 이동 불가
-
-			// 경로를 다 걸었나. 빈 경로로 들어온 명령도 여기서 걸러진다 —
-			// 예전엔 이 검사 뒤에 break가 없어서 빈 vector를 인덱싱했다.
-			if (u.curWaypoint >= (int)u.current.waypoints.size())
 			{
-				done = true;                         // 경로 끝
-				if (u.current.hasArriveFacing)       // 도착 방향 지정됐으면 그쪽 봄
-					u.facing = u.current.arriveFacing;
-				break;
-			}
+				if (u.defendStance) break; // 방어 태세 중엔 이동 불가
 
-			const Vec3 target = u.current.waypoints[u.curWaypoint];
-			Vec3  to = target - u.pos;
-			to.z = 0.f;                              // 거리는 평면으로 잰다 (지형 높이차에 속도가 흔들리지 않게)
-			const float dist = to.Length();
-			const float step = u.moveSpeed * dt;
-
-			// 한 틱 전보다 실제로 가까워졌는지 본다. '걸은 양'이 아니라 '줄어든 거리'를 보는
-			// 이유: 밀어내기가 명령 수행 뒤에 돌기 때문에, 한 걸음 걷고 그만큼 밀려나면
-			// 걸음 자체는 정상이어도 제자리다. 몸이 생기면서 처음 생긴 상황이다.
-			if (u.moveProgDist >= 0.f && dist > u.moveProgDist - step * STUCK_PROGRESS)
-				u.moveStuckTimer += dt;
-			else
-				u.moveStuckTimer = 0.f;
-			u.moveProgDist = dist;
-
-			if (u.moveStuckTimer >= STUCK_GIVEUP)
-			{
-				// 더는 못 간다 — 그 자리를 남이 차지했거나, 벽 반대편이 목표다.
-				// 명령을 붙들고 영원히 비비는 쪽이 더 나쁘다.
-				// 도착 방향은 주지 않는다 — 도착한 게 아니다.
-				done = true;
-				break;
-			}
-
-			// 마지막 지점만 몸 반경만큼 느슨하게 본다. 한 좌표에 설 수 있는 건 한 명이라,
-			// 정확한 점을 요구하면 둘째부터는 영원히 도착하지 못한다.
-			const bool  bFinal = (u.curWaypoint + 1 >= (int)u.current.waypoints.size());
-			const float reach  = bFinal ? std::max(step, u.bodyRadius) : step;
-
-			if (dist <= reach)                       // 웨이포인트 도달
-			{
-				// 느슨한 판정으로 끊었으면 좌표를 당기지 않는다 — 몸 반경만큼 순간이동해 버린다
-				if (dist <= step) u.pos = ResolveStep(u, target);
-
-				u.curWaypoint++;
-				u.moveProgDist = -1.f;               // 목표가 바뀌었다 — 지난 거리와 비교 금지
+				// 경로를 다 걸었나. 빈 경로로 들어온 명령도 여기서 걸러진다 —
+				// 예전엔 이 검사 뒤에 break가 없어서 빈 vector를 인덱싱했다.
 				if (u.curWaypoint >= (int)u.current.waypoints.size())
 				{
-					done = true;                     // 경로 끝
-					if (u.current.hasArriveFacing)   // 도착 방향 지정됐으면 그쪽 봄
+					done = true; // 경로 끝
+					if (u.current.hasArriveFacing) // 도착 방향 지정됐으면 그쪽 봄
 						u.facing = u.current.arriveFacing;
+					break;
 				}
-			}
-			else
-			{
-				const Vec3 dir = to.Normalized();
-				u.pos    = ResolveStep(u, u.pos + dir * step);
-				u.facing = dir;                      // 이동 방향 바라봄(백어택 판정용)
-			}
-			break;
-		}
-		case CommandType::Attack:
-		{
-			Unit* target = GetUnit(u.current.targetId);
-			if (!target || !target->alive) { done = true; break; }   // 대상 소멸
-			
-			// 방어 태세 중엔 공격이 느려진다(액티브 방어 스킬의 attackSlow). 아래 선/후딜 판정은
-			// 반드시 이 preD/postD를 써야 한다 — 예전엔 계산만 해 두고 u.attackPreDelay를 그대로 봐서
-			// attackSlow가 아무 효과도 없었다(2026-12-04에 /W4 "참조되지 않음" 경고로 발견).
-			float slow = 1.f;
-			if (const Skill* d = ActiveDefense(u))
-				if (u.defendStance) slow = d->attackSlow;
-			const float preD  = u.attackPreDelay  * slow;
-			const float postD = u.attackPostDelay * slow;
 
-			Vec3  toTarget = target->pos - u.pos;
-			float dist = toTarget.Length();
-			if (dist > 0.f) u.facing = toTarget.Normalized();   // 공격 중엔 대상을 바라봄(후면 판정 정상화)
+				const Vec3 target = u.current.waypoints[u.curWaypoint];
+				Vec3 to = target - u.pos;
+				to.z = 0.f; // 거리는 평면으로 잰다 (지형 높이차에 속도가 흔들리지 않게)
+				const float dist = to.Length();
+				const float step = u.moveSpeed * dt;
 
-			// 벽에 가리면 사거리 안이어도 못 때린다 — 엄폐가 작동하는 지점이다.
-			// 근접도 같이 막는다: 얇은 벽을 사이에 두고 사거리가 겹치면 벽을 때려 관통하게 된다.
-			const bool bBlocked = u.useNavGrid && !HasLineOfSight(u.pos, target->pos);
-			if (!bBlocked) u.hasVantage = false;     // 트였다 — 들고 있던 사격 자리는 버린다
+				// 한 틱 전보다 실제로 가까워졌는지 본다. '걸은 양'이 아니라 '줄어든 거리'를 보는
+				// 이유: 밀어내기가 명령 수행 뒤에 돌기 때문에, 한 걸음 걷고 그만큼 밀려나면
+				// 걸음 자체는 정상이어도 제자리다. 몸이 생기면서 처음 생긴 상황이다.
+				if (u.moveProgDist >= 0.f && dist > u.moveProgDist - step * STUCK_PROGRESS)
+					u.moveStuckTimer += dt;
+				else
+					u.moveStuckTimer = 0.f;
+				u.moveProgDist = dist;
 
-			// 암살자는 등 뒤로 돌아가 찌른다(백스탭, §7). 사거리에 들어와도 정면이면 더 돌아간다 —
-			// 후면 크리(CRIT_MULT)가 보편 규칙이므로 '뒤를 잡는다'가 그대로 암살자의 화력이 된다.
-			//
-			// 예외: 대상이 '나를' 공격 중이면 계속 나를 바라보며 돌기 때문에 영원히 뒤를 못 잡는다.
-			// 그때는 정면으로 찌른다 — 안 그러면 둘이 끝없이 맴돈다.
-			// (대상이 '다른 놈'을 공격 중이거나 이동 중이면 그쪽을 보고 있으니 뒤가 잡힌다)
-			bool bNeedFlank = false;
-			if (u.unitClass == Class::Assassin && !IsBehindTarget(u.pos, *target))
-			{
-				const bool bTargetFacingMe = target->executing
-					&& target->current.type == CommandType::Attack
-					&& target->current.targetId == u.id;
-				bNeedFlank = !bTargetFacingMe;
-			}
-
-			// 제자리 명령(자동 반격)은 한 걸음도 움직이지 않는다 — 사거리를 벗어나거나 사선이
-			// 막히면 접근하는 대신 명령을 놓는다. 다음 틱에 Brain이 '지금 때릴 수 있는 적'을
-			// 다시 고른다. 등 뒤로 돌아가는 것(백스탭)도 이동이므로 제자리에선 포기하고 정면으로 찌른다.
-			if (u.current.holdPosition)
-			{
-				if (dist > u.attackRange || bBlocked) { ReleaseCommand(u); break; }
-				bNeedFlank = false;
-			}
-
-			if (dist > u.attackRange || bBlocked || bNeedFlank)   // 사거리 밖·가려짐·측후면 선점 → 접근
-			{
-				Vec3 goal = target->pos;
-
-				// 사거리는 닿는데 사선만 막힌 경우, 대상에게 걸어가는 건 사거리를 버리는 짓이다.
-				// 궁수/마법사는 '쏠 수 있는 가장 가까운 자리'로 비켜선다. 근접은 어차피 붙어야 하므로 제외.
-				if (bBlocked && IsRangedUnit(u))
+				if (u.moveStuckTimer >= STUCK_GIVEUP)
 				{
-					u.vantageTimer -= dt;
-					if (!u.hasVantage || u.vantageTimer <= 0.f)
+					// 더는 못 간다 — 그 자리를 남이 차지했거나, 벽 반대편이 목표다.
+					// 명령을 붙들고 영원히 비비는 쪽이 더 나쁘다.
+					// 도착 방향은 주지 않는다 — 도착한 게 아니다.
+					done = true;
+					break;
+				}
+
+				// 마지막 지점만 몸 반경만큼 느슨하게 본다. 한 좌표에 설 수 있는 건 한 명이라,
+				// 정확한 점을 요구하면 둘째부터는 영원히 도착하지 못한다.
+				const bool bFinal = (u.curWaypoint + 1 >= (int)u.current.waypoints.size());
+				const float reach = bFinal ? std::max(step, u.bodyRadius) : step;
+
+				if (dist <= reach) // 웨이포인트 도달
+				{
+					// 느슨한 판정으로 끊었으면 좌표를 당기지 않는다 — 몸 반경만큼 순간이동해 버린다
+					if (dist <= step) u.pos = ResolveStep(u, target);
+
+					u.curWaypoint++;
+					u.moveProgDist = -1.f; // 목표가 바뀌었다 — 지난 거리와 비교 금지
+					if (u.curWaypoint >= (int)u.current.waypoints.size())
 					{
-						u.vantageTimer = VANTAGE_INTERVAL;   // 못 찾아도 간격은 둔다 — 매 틱 격자를 훑으면 안 된다
-						u.hasVantage   = FindVantagePoint(u, *target, u.vantagePos);
+						done = true; // 경로 끝
+						if (u.current.hasArriveFacing) // 도착 방향 지정됐으면 그쪽 봄
+							u.facing = u.current.arriveFacing;
 					}
-					if (u.hasVantage) goal = u.vantagePos;   // 못 찾았으면 예전처럼 대상 쪽으로
 				}
-
-				// 백스탭 접근 지점은 마지막에 덮는다 — 사격 자리(원거리 전용)와 겹칠 일은 없지만,
-				// 암살자에게는 '등 뒤'가 다른 어떤 목표보다 우선이다.
-				//
-				// 🔴 등 뒤 지점을 '직선으로' 찍으면 대상의 몸을 지나가야 한다. 암살자도 몸을
-				//    관통하지 않으므로(§7) 그러면 정면에서 대상을 영원히 밀기만 한다.
-				//    그래서 몸을 피해 **원을 그리며 돈다**: 매 틱 대상 중심 반경 R 원 위에서
-				//    뒤쪽으로 가까운 방향으로 BACKSTAB_ARC만큼 앞선 점을 찍는다.
-				//    R(사거리의 70%)은 몸 반경합보다 크므로 도는 동안 몸이 닿지 않는다.
-				if (bNeedFlank)
+				else
 				{
-					const float R = u.attackRange * BACKSTAB_APPROACH;
-					const Vec3  f = target->facing.Normalized();
+					const Vec3 dir = to.Normalized();
+					u.pos = ResolveStep(u, u.pos + dir * step);
+					u.facing = dir; // 이동 방향 바라봄(백어택 판정용)
+				}
+				break;
+			}
+		case CommandType::Attack:
+			{
+				Unit* target = GetUnit(u.current.targetId);
+				if (!target || !target->alive)
+				{
+					done = true;
+					break;
+				} // 대상 소멸
 
-					// 대상 → 나 방향 = 원 위의 현재 각도
-					Vec3  radial = u.pos - target->pos;
-					float len = std::sqrt(radial.x * radial.x + radial.y * radial.y);
-					if (len < 1e-3f) { radial = f; len = 1.f; }   // 완전히 겹침 — 정면에서 출발한 셈으로
-					radial = Vec3{ radial.x / len, radial.y / len, 0.f };
+				// 방어 태세 중엔 공격이 느려진다(액티브 방어 스킬의 attackSlow). 아래 선/후딜 판정은
+				// 반드시 이 preD/postD를 써야 한다 — 예전엔 계산만 해 두고 u.attackPreDelay를 그대로 봐서
+				// attackSlow가 아무 효과도 없었다(2026-12-04에 /W4 "참조되지 않음" 경고로 발견).
+				float slow = 1.f;
+				if (const Skill* d = ActiveDefense(u))
+					if (u.defendStance) slow = d->attackSlow;
+				const float preD = u.attackPreDelay * slow;
+				const float postD = u.attackPostDelay * slow;
 
-					// 어느 쪽으로 도는 게 뒤(-f)에 가까운가 — 외적 부호로 고른다(난수 없이 결정적)
-					const float cross = f.x * radial.y - f.y * radial.x;
-					const float s  = (cross >= 0.f) ? 1.f : -1.f;
-					const float c  = std::cos(BACKSTAB_ARC);
-					const float sn = std::sin(BACKSTAB_ARC) * s;
+				Vec3 toTarget = target->pos - u.pos;
+				float dist = toTarget.Length();
+				// 근접은 선딜이 시작되면 겨눈 방향으로 굳는다 — 대상을 따라 돌면 '지나쳐도 맞는' 판정이 된다.
+				// 게이지는 이 switch 앞('3) 명령 수행' 루프 머리의 execGauge +=)에서 이미 한 틱만큼 올라 있으므로, 'EXEC_RATE*dt 초과' = 선딜 2틱째 이후.
+				// 원거리는 조준 중에도 대상을 따라 돈다(투사체가 판정하므로 무관)
+				const bool bWindingUp = !u.ranged && !u.attackFired && u.execGauge > EXEC_RATE * dt + 1e-4f;
+				if (dist > 0.f && !bWindingUp) u.facing = toTarget.Normalized(); // 공격 중엔 대상을 바라봄(후면 판정 정상화)
 
-					const Vec3 next{ radial.x * c - radial.y * sn, radial.x * sn + radial.y * c, 0.f };
-					goal = target->pos + next * R;
+				// 벽에 가리면 사거리 안이어도 못 때린다 — 엄폐가 작동하는 지점이다.
+				// 근접도 같이 막는다: 얇은 벽을 사이에 두고 사거리가 겹치면 벽을 때려 관통하게 된다.
+				const bool bBlocked = u.useNavGrid && !HasLineOfSight(u.pos, target->pos);
+				if (!bBlocked) u.hasVantage = false; // 트였다 — 들고 있던 사격 자리는 버린다
+
+				// 암살자는 등 뒤로 돌아가 찌른다(백스탭, §7). 사거리에 들어와도 정면이면 더 돌아간다 —
+				// 후면 크리(CRIT_MULT)가 보편 규칙이므로 '뒤를 잡는다'가 그대로 암살자의 화력이 된다.
+				//
+				// 예외: 대상이 '나를' 공격 중이면 계속 나를 바라보며 돌기 때문에 영원히 뒤를 못 잡는다.
+				// 그때는 정면으로 찌른다 — 안 그러면 둘이 끝없이 맴돈다.
+				// (대상이 '다른 놈'을 공격 중이거나 이동 중이면 그쪽을 보고 있으니 뒤가 잡힌다)
+				bool bNeedFlank = false;
+				if (u.unitClass == Class::Assassin && !IsBehindTarget(u.pos, *target))
+				{
+					const bool bTargetFacingMe = target->executing
+						&& target->current.type == CommandType::Attack
+						&& target->current.targetId == u.id;
+					bNeedFlank = !bTargetFacingMe;
 				}
 
-				ChaseStep(u, goal, dt);
-				u.execGauge = 0.f;
-				u.attackFired = false;
+				// 제자리 명령(자동 반격)은 한 걸음도 움직이지 않는다 — 사거리를 벗어나거나 사선이
+				// 막히면 접근하는 대신 명령을 놓는다. 다음 틱에 Brain이 '지금 때릴 수 있는 적'을
+				// 다시 고른다. 등 뒤로 돌아가는 것(백스탭)도 이동이므로 제자리에선 포기하고 정면으로 찌른다.
+				if (u.current.holdPosition)
+				{
+					if (dist > u.attackRange || bBlocked)
+					{
+						ReleaseCommand(u);
+						break;
+					}
+					bNeedFlank = false;
+				}
+
+				if (dist > u.attackRange || bBlocked || bNeedFlank) // 사거리 밖·가려짐·측후면 선점 → 접근
+				{
+					Vec3 goal = target->pos;
+
+					// 사거리는 닿는데 사선만 막힌 경우, 대상에게 걸어가는 건 사거리를 버리는 짓이다.
+					// 궁수/마법사는 '쏠 수 있는 가장 가까운 자리'로 비켜선다. 근접은 어차피 붙어야 하므로 제외.
+					if (bBlocked && IsRangedUnit(u))
+					{
+						u.vantageTimer -= dt;
+						if (!u.hasVantage || u.vantageTimer <= 0.f)
+						{
+							u.vantageTimer = VANTAGE_INTERVAL; // 못 찾아도 간격은 둔다 — 매 틱 격자를 훑으면 안 된다
+							u.hasVantage = FindVantagePoint(u, *target, u.vantagePos);
+						}
+						if (u.hasVantage) goal = u.vantagePos; // 못 찾았으면 예전처럼 대상 쪽으로
+					}
+
+					// 백스탭 접근 지점은 마지막에 덮는다 — 사격 자리(원거리 전용)와 겹칠 일은 없지만,
+					// 암살자에게는 '등 뒤'가 다른 어떤 목표보다 우선이다.
+					//
+					// 🔴 등 뒤 지점을 '직선으로' 찍으면 대상의 몸을 지나가야 한다. 암살자도 몸을
+					//    관통하지 않으므로(§7) 그러면 정면에서 대상을 영원히 밀기만 한다.
+					//    그래서 몸을 피해 **원을 그리며 돈다**: 매 틱 대상 중심 반경 R 원 위에서
+					//    뒤쪽으로 가까운 방향으로 BACKSTAB_ARC만큼 앞선 점을 찍는다.
+					//    R(사거리의 70%)은 몸 반경합보다 크므로 도는 동안 몸이 닿지 않는다.
+					if (bNeedFlank)
+					{
+						const float R = u.attackRange * BACKSTAB_APPROACH;
+						const Vec3 f = target->facing.Normalized();
+
+						// 대상 → 나 방향 = 원 위의 현재 각도
+						Vec3 radial = u.pos - target->pos;
+						float len = std::sqrt(radial.x * radial.x + radial.y * radial.y);
+						if (len < 1e-3f)
+						{
+							radial = f;
+							len = 1.f;
+						} // 완전히 겹침 — 정면에서 출발한 셈으로
+						radial = Vec3{radial.x / len, radial.y / len, 0.f};
+
+						// 어느 쪽으로 도는 게 뒤(-f)에 가까운가 — 외적 부호로 고른다(난수 없이 결정적)
+						const float cross = f.x * radial.y - f.y * radial.x;
+						const float s = (cross >= 0.f) ? 1.f : -1.f;
+						const float c = std::cos(BACKSTAB_ARC);
+						const float sn = std::sin(BACKSTAB_ARC) * s;
+
+						const Vec3 next{radial.x * c - radial.y * sn, radial.x * sn + radial.y * c, 0.f};
+						goal = target->pos + next * R;
+					}
+
+					ChaseStep(u, goal, dt);
+					u.execGauge = 0.f;
+					u.attackFired = false;
+					break;
+				}
+
+				// 선딜 시작 틱(게이지가 막 0에서 출발)에만 겨눈 방향을 고정한다 — 위의 bWindingUp 줄에서 이 틱의 facing이
+				// 대상 쪽으로 맞춰진 직후다. 선딜 도중엔 bWindingUp이라 facing도 swingDir도 안 바뀐다
+				if (!u.attackFired && !bWindingUp) u.swingDir = u.facing;
+				
+				// 선딜 완료 순간 1회 발사
+				if (!u.attackFired && u.execGauge >= preD)
+				{
+					u.attackFired = true;
+					if (OnAttackFired) OnAttackFired(u.id); // 휘두름/발사
+
+					if (u.ranged)
+						SpawnProjectile(u, *target, u.attackDamage, true); // 원거리: 투사체 발사(도달 시 판정)
+					else if (dist > 0.f && toTarget.Normalized().Dot(u.swingDir) >= SWING_ARC_COS)
+						// 근접: 즉시 판정 — 단, 휘두르는 순간 대상이 겨눈 호 안에 있을 때만.
+						// 선딜 동안 옆을 지나쳐 호 밖으로 나갔으면 헛친다(휘두름 자체는 OnAttackFired로 보인다).
+						// '이동 중 피격' 규칙(크리+넉백)은 여기만 켠다 — 투사체·범위 피해까지 켜면
+						// 화살 한 발, 메테오 한 방에 진형 전체의 이동이 끊긴다
+						ResolveHit(*target, u.pos, u.attackDamage, /*bMovingHitRule*/ true, /*attackerId*/ u.id);
+				}
+
+				// 선딜+후딜 끝 → 사이클 반복(연속 공격)
+				if (u.execGauge >= preD + postD)
+				{
+					u.execGauge = 0.f;
+					u.attackFired = false;
+				}
+				break;
+			}
+		case CommandType::Skill:
+			{
+				SkillType want = (SkillType)u.current.skillId; // 명령이 지정한 스킬 종류
+				Skill* sk = nullptr;
+				for (auto& s : u.skills)
+					if (s.category == SkillCategory::Active && s.type == want)
+					{
+						sk = &s;
+						break;
+					}
+				if (!sk)
+				{
+					done = true;
+					break;
+				} // 그런 액티브 스킬 없음
+
+				// 바닥을 지정하는 스킬은 시전하는 내내 그 지점을 본다
+				if (u.current.hasTargetPos)
+				{
+					Vec3 toPoint = u.current.targetPos - u.pos;
+					toPoint.z = 0.f;
+					if (toPoint.Length() > 0.f) u.facing = toPoint.Normalized();
+				}
+
+				// 선딜 완료 순간 1회 발동
+				if (!u.attackFired && u.execGauge >= sk->preDelay)
+				{
+					u.attackFired = true;
+
+					if (sk->cdRemaining > 0.f || u.mp < sk->mpCost)
+					{
+						done = true;
+						break;
+					} // 쿨/마나 부족 → 취소
+					sk->cdRemaining = sk->cooldown;
+					u.mp -= sk->mpCost;
+					if (OnSkillCast) OnSkillCast(u.id, sk->type); // 시전 이벤트
+
+					if (sk->type == SkillType::Charge)
+					{
+						if (Unit* target = GetUnit(u.current.targetId))
+						{
+							Vec3 toT = target->pos - u.pos;
+							float d = toT.Length();
+							if (d > u.attackRange)
+							{
+								Vec3 dir = toT.Normalized();
+								Vec3 land = u.pos + dir * (d - u.attackRange); // 근접 사거리 앞까지
+
+								// 벽을 뚫고 돌진하지 않는다 — 막히면 갈 수 있는 데까지만 밀고 들어간다
+								if (_nav && _nav->Valid() && u.useNavGrid && !_nav->CanWalkStraight(u.pos, land))
+									land = LastWalkableAlong(u.pos, land);
+
+								land.z = u.pos.z;
+								u.pos = land;
+								u.facing = dir;
+							}
+
+							// 돌진이 벽에 끊겼으면 충돌이 없었던 것 — 스턴도 없다
+							Vec3 gap = target->pos - u.pos;
+							gap.z = 0.f;
+							if (gap.Length() <= u.attackRange * 1.25f)
+							{
+								target->stunRemaining = CHARGE_STUN; // ★ 돌진 충돌 → 짧은 스턴(즉시 도망 방지)
+								if (OnStunned) OnStunned(target->id, CHARGE_STUN);
+							}
+						}
+					}
+					else if (sk->type == SkillType::MagicBolt)
+					{
+						if (Unit* target = GetUnit(u.current.targetId))
+							SpawnProjectile(u, *target, sk->damage, false); // 마법탄(직선), 데미지=스킬값
+					}
+					else if (sk->type == SkillType::Meteor)
+					{
+						// 지정한 바닥을 중심으로 터진다. 지정이 없으면(대상 없이 들어온 명령) 아무 일도 안 일어난다
+						if (u.current.hasTargetPos)
+							ApplyAreaDamage(u, u.current.targetPos, sk->radius, sk->damage);
+					}
+					else if (sk->type == SkillType::Defense)
+					{
+						u.defendStance = !u.defendStance; // 방어 태세 토글(플레이어 시전 경로)
+					}
+					else if (sk->type == SkillType::Heal)
+					{
+						Unit* ally = u.current.targetId ? GetUnit(u.current.targetId) : &u;
+						if (ally && ally->alive)
+							ally->hp = std::min(ally->maxHp, ally->hp + sk->damage);
+					}
+				}
+
+				// 후딜까지 끝 → 완료
+				if (u.execGauge >= sk->preDelay + sk->postDelay)
+					done = true;
+				break;
+			}
+		case CommandType::Item:
+			{
+				const ItemType it = (ItemType)u.current.itemId;
+				const ItemDef def = GetItemDef(u.current.itemId);
+				if (it == ItemType::None)
+				{
+					done = true;
+					break;
+				} // 모르는 아이템
+
+				// 선딜 완료 순간 1회 발동 (스킬과 동일한 사이클)
+				if (!u.attackFired && u.execGauge >= def.preDelay)
+				{
+					u.attackFired = true;
+
+					if (it == ItemType::HealPotion)
+					{
+						// targetId 0 = 자신에게 사용
+						Unit* t = u.current.targetId ? GetUnit(u.current.targetId) : &u;
+						if (t && t->alive)
+							t->hp = std::min(t->maxHp, t->hp + def.amount);
+					}
+				}
+
+				// 후딜까지 끝 → 완료
+				if (u.execGauge >= def.preDelay + def.postDelay)
+					done = true;
 				break;
 			}
 
-			// 선딜 완료 순간 1회 발사
-			if (!u.attackFired && u.execGauge >= preD)
-			{
-				u.attackFired = true;
-				if (OnAttackFired) OnAttackFired(u.id);   // 휘두름/발사
-
-				if (u.ranged)
-					SpawnProjectile(u, *target, u.attackDamage, true);                       // 원거리: 투사체 발사(도달 시 판정)
-				else
-					// 근접: 즉시 판정 (연속 공격; 대상 사망은 위 대상소멸 체크에서 done).
-					// '이동 중 피격' 규칙(크리+넉백)은 여기만 켠다 — 투사체·범위 피해까지 켜면
-					// 화살 한 발, 메테오 한 방에 진형 전체의 이동이 끊긴다
-					ResolveHit(*target, u.pos, u.attackDamage, /*bMovingHitRule*/ true, /*attackerId*/ u.id);
-			}
-
-			// 선딜+후딜 끝 → 사이클 반복(연속 공격)
-			if (u.execGauge >= preD + postD)
-			{
-				u.execGauge = 0.f;
-				u.attackFired = false;
-			}
-			break;
-		}
-		case CommandType::Skill:
-		{
-			SkillType want = (SkillType)u.current.skillId;   // 명령이 지정한 스킬 종류
-			Skill* sk = nullptr;
-			for (auto& s : u.skills)
-				if (s.category == SkillCategory::Active && s.type == want) { sk = &s; break; }
-			if (!sk) { done = true; break; }                 // 그런 액티브 스킬 없음
-
-			// 바닥을 지정하는 스킬은 시전하는 내내 그 지점을 본다
-			if (u.current.hasTargetPos)
-			{
-				Vec3 toPoint = u.current.targetPos - u.pos;
-				toPoint.z = 0.f;
-				if (toPoint.Length() > 0.f) u.facing = toPoint.Normalized();
-			}
-
-			// 선딜 완료 순간 1회 발동
-			if (!u.attackFired && u.execGauge >= sk->preDelay)
-			{
-				u.attackFired = true;
-
-				if (sk->cdRemaining > 0.f || u.mp < sk->mpCost) { done = true; break; }  // 쿨/마나 부족 → 취소
-				sk->cdRemaining = sk->cooldown;
-				u.mp -= sk->mpCost;
-				if (OnSkillCast) OnSkillCast(u.id, sk->type);   // 시전 이벤트
-
-				if (sk->type == SkillType::Charge)
-				{
-					if (Unit* target = GetUnit(u.current.targetId))
-					{
-						Vec3  toT = target->pos - u.pos;
-						float d = toT.Length();
-						if (d > u.attackRange)
-						{
-							Vec3 dir = toT.Normalized();
-							Vec3 land = u.pos + dir * (d - u.attackRange);  // 근접 사거리 앞까지
-
-							// 벽을 뚫고 돌진하지 않는다 — 막히면 갈 수 있는 데까지만 밀고 들어간다
-							if (_nav && _nav->Valid() && u.useNavGrid && !_nav->CanWalkStraight(u.pos, land))
-								land = LastWalkableAlong(u.pos, land);
-
-							land.z = u.pos.z;
-							u.pos = land;
-							u.facing = dir;
-						}
-
-						// 돌진이 벽에 끊겼으면 충돌이 없었던 것 — 스턴도 없다
-						Vec3 gap = target->pos - u.pos;
-						gap.z = 0.f;
-						if (gap.Length() <= u.attackRange * 1.25f)
-						{
-							target->stunRemaining = CHARGE_STUN;   // ★ 돌진 충돌 → 짧은 스턴(즉시 도망 방지)
-							if (OnStunned) OnStunned(target->id, CHARGE_STUN);
-						}
-					}
-				}
-				else if (sk->type == SkillType::MagicBolt)
-				{
-					if (Unit* target = GetUnit(u.current.targetId))
-						SpawnProjectile(u, *target, sk->damage, false);   // 마법탄(직선), 데미지=스킬값
-				}
-				else if (sk->type == SkillType::Meteor)
-				{
-					// 지정한 바닥을 중심으로 터진다. 지정이 없으면(대상 없이 들어온 명령) 아무 일도 안 일어난다
-					if (u.current.hasTargetPos)
-						ApplyAreaDamage(u, u.current.targetPos, sk->radius, sk->damage);
-				}
-				else if (sk->type == SkillType::Defense)
-				{
-					u.defendStance = !u.defendStance;   // 방어 태세 토글(플레이어 시전 경로)
-				}
-				else if (sk->type == SkillType::Heal)
-				{
-					Unit* ally = u.current.targetId ? GetUnit(u.current.targetId) : &u;
-					if (ally && ally->alive)
-						ally->hp = std::min(ally->maxHp, ally->hp + sk->damage);
-				}
-			}
-
-			// 후딜까지 끝 → 완료
-			if (u.execGauge >= sk->preDelay + sk->postDelay)
-				done = true;
-			break;
-		}
-		case CommandType::Item:
-		{
-			const ItemType   it  = (ItemType)u.current.itemId;
-			const ItemDef    def = GetItemDef(u.current.itemId);
-			if (it == ItemType::None) { done = true; break; }   // 모르는 아이템
-
-			// 선딜 완료 순간 1회 발동 (스킬과 동일한 사이클)
-			if (!u.attackFired && u.execGauge >= def.preDelay)
-			{
-				u.attackFired = true;
-
-				if (it == ItemType::HealPotion)
-				{
-					// targetId 0 = 자신에게 사용
-					Unit* t = u.current.targetId ? GetUnit(u.current.targetId) : &u;
-					if (t && t->alive)
-						t->hp = std::min(t->maxHp, t->hp + def.amount);
-				}
-			}
-
-			// 후딜까지 끝 → 완료
-			if (u.execGauge >= def.preDelay + def.postDelay)
-				done = true;
-			break;
-		}
-
 		case CommandType::Defend:
-			u.defendStance = !u.defendStance;   // (호환) 방어 태세 토글
+			u.defendStance = !u.defendStance; // (호환) 방어 태세 토글
 			done = true;
 			break;
 
 		case CommandType::Focus:
-			u.mp += FOCUS_RATE * dt;                 // MP 충전 (제자리, 무방비)
-			if (u.mp >= u.mpMax) { u.mp = u.mpMax; done = true; }   // 가득 차면 완료
+			u.mp += FOCUS_RATE * dt; // MP 충전 (제자리, 무방비)
+			if (u.mp >= u.mpMax)
+			{
+				u.mp = u.mpMax;
+				done = true;
+			} // 가득 차면 완료
 			break;
 
 		default:
-			done = true;                             // None 등 → 완료 처리
+			done = true; // None 등 → 완료 처리
 			break;
 		}
 
@@ -1213,17 +1240,21 @@ Unit* CombatSim::FindNearestHostile(const Unit& self)
 	float bestDist = 0.f;
 	for (auto& [id, u] : _units)
 	{
-		if (u.id == self.id)           continue;
-		if (!u.alive)                  continue;
-		if (u.faction == self.faction) continue;   // 같은 진영 제외
+		if (u.id == self.id) continue;
+		if (!u.alive) continue;
+		if (u.faction == self.faction) continue; // 같은 진영 제외
 		float d = (u.pos - self.pos).Length();
-		if (!best || d < bestDist) { best = &u; bestDist = d; }
+		if (!best || d < bestDist)
+		{
+			best = &u;
+			bestDist = d;
+		}
 	}
 	return best;
 }
 
 bool CombatSim::ResolveHit(Unit& target, const Vec3& fromPos, float damage,
-	bool bMovingHitRule, uint64_t attackerId)
+                           bool bMovingHitRule, uint64_t attackerId)
 {
 	if (!target.alive) return false;
 
@@ -1231,18 +1262,29 @@ bool CombatSim::ResolveHit(Unit& target, const Vec3& fromPos, float damage,
 	//    판정을 잃는다. 크리 배율(아래)과 넉백(맨 끝)이 같은 값을 봐야 하므로 하나로 묶는다.
 	//
 	// ── 안전장치 세 겹 ──
-	//  ① 이동 '명령' 수행 중일 때만. 공격·스킬 수행 중엔 애초에 걸리지 않는다 —
+	//  ① '접근 중'일 때만 — Move 명령이거나, Attack 명령이지만 내 목표가 아직 사거리 밖이라 달려가는 중.
+	//     목표가 사거리 안(교전 중)이거나 스킬 수행 중엔 걸리지 않는다 —
 	//     내가 치려는 놈에게 밀려나면 붙었다 떨어졌다를 반복하며 교전이 영원히 성립하지 않는다.
-	//     (접근은 Attack 명령이 ChaseStep으로 하므로 current.type은 Attack이다 — Move가 아니다)
+	//     🔴 예전엔 type==Move만 봤다 → 다른 적을 치러 가는 길(Attack)에 이 적 옆을 지나가면
+	//        맞아도 넉백이 빠져 그대로 통과했다(실측: 300조합 중 33건).
 	//  ② 때린 놈이 **내가 노리던 대상 본인**이면 제외. ①로 이미 걸러지지만, 대상을 들고 움직이는
 	//     명령(돌진 등)이 나중에 Move로 들어오면 ①이 뚫린다 → 암살자 회피의 '노리던 대상 예외'(§7)와
 	//     같은 안전장치를 명시적으로 한 겹 더 둔다.
 	//  ③ 호출부가 켜 줘야 한다(bMovingHitRule) — 근접 평타 1곳만. 방패 반격·투사체·범위는 끈다.
 	const bool bHitByOwnTarget = (attackerId != 0 && target.current.targetId == attackerId);
-	const bool bMovingHit = bMovingHitRule
-		&& target.executing
-		&& target.current.type == CommandType::Move
-		&& !bHitByOwnTarget;
+	bool bAdvancing = false;
+	if (target.executing && !bHitByOwnTarget)
+	{
+		if (target.current.type == CommandType::Move)
+			bAdvancing = true;
+		else if (target.current.type == CommandType::Attack)
+		{
+			const Unit* own = GetUnit(target.current.targetId);
+			bAdvancing = own && own->alive
+				&& (own->pos - target.pos).Length() > target.attackRange;
+		}
+	}
+	const bool bMovingHit = bMovingHitRule && bAdvancing;
 
 	bool fromBehind = (fromPos - target.pos).Normalized().Dot(target.facing) < 0.f;
 
@@ -1254,7 +1296,16 @@ bool CombatSim::ResolveHit(Unit& target, const Vec3& fromPos, float damage,
 	if (defended != DefenseKind::None)
 	{
 		if (OnDefended) OnDefended(target.id, defended);
-		return false;   // 막아냈다 → 크리도 넉백도 없다
+
+		// 막아냈어도 달리던 발은 멈춘다 — 피해·크리·넉백은 없지만 그대로 뚫고 지나가게 두면
+		// 패링 50%·블록 70%·회피 40~50% 확률로 저지선이 통째로 무시된다(실측: 300조합 중 14건).
+		// TryDefend 호출 횟수는 그대로다 → _rng 진행 불변
+		if (bMovingHit)
+		{
+			CancelAndStop(target);
+			target.staggerRemaining = std::max(target.staggerRemaining, STAGGER_ON_BLOCK);
+		}
+		return false; // 막아냈다 → 크리도 넉백도 없다
 	}
 
 	// 이동 중 피격도 크리다 — 달리는 중엔 몸을 못 사린다(§4 후면 크리와 같은 취지).
@@ -1276,12 +1327,13 @@ bool CombatSim::ResolveHit(Unit& target, const Vec3& fromPos, float damage,
 	// 원거리 조준 중 피격 → 조준 풀림
 	if (target.ranged && target.executing && target.current.type == CommandType::Attack && !target.attackFired)
 	{
-		target.execGauge = 0.f;   // 원거리 조준 중 피격 → 조준 풀림
+		target.execGauge = 0.f; // 원거리 조준 중 피격 → 조준 풀림
 	}
 
 	if (!target.executing)
 	{
-		Vec3 toAttacker = fromPos - target.pos; toAttacker.z = 0.f;
+		Vec3 toAttacker = fromPos - target.pos;
+		toAttacker.z = 0.f;
 		if (toAttacker.Length() > 0.f)
 			target.facing = toAttacker.Normalized();
 	}
@@ -1291,7 +1343,7 @@ bool CombatSim::ResolveHit(Unit& target, const Vec3& fromPos, float damage,
 		target.hp = 0.f;
 		target.alive = false;
 		if (OnDeath) OnDeath(target.id);
-		return true;   // 사망
+		return true; // 사망
 	}
 
 	// ── 이동 중 피격 → 넉백 + 정지 ──
@@ -1303,15 +1355,15 @@ bool CombatSim::ResolveHit(Unit& target, const Vec3& fromPos, float damage,
 	// ⚠️ 쌓아 둔 경유지(Ctrl+클릭)가 한 대에 날아간다 = §7 상태이상 '상급'의 첫 사례다.
 	if (bMovingHit)
 	{
-		// 🔴 **달려오던 방향의 반대**로 민다 — 때린 놈의 위치에서 뽑으면 안 된다(TravelDir 주석 참고).
-		//    선딜 동안 달려온 유닛은 타격 순간 이미 때린 놈을 지나쳐 있어서, 거기서 뽑은 방향은
-		//    '앞쪽'을 가리킨다 → 밀기가 통과를 더 밀어 준다. 이동 방향은 타격 시점과 무관하다.
-		//    몸 통과 금지·사거리 밖 보장은 PlanKnockback이 같이 본다.
-		Vec3  back = Vec3{ 0.f, 0.f, 0.f };
+		// 🔴 **때린 놈이 휘두른 방향(swingDir)**으로 민다 — 맞는 순간의 위치에서 뽑으면 안 된다:
+		//    선딜 동안 달려온 유닛은 이미 지나쳐 있어 '앞쪽'이 나온다. 판정 호 안에서만 맞으므로
+		//    대상은 항상 swingDir의 앞쪽에 있다. 사거리 밖 보장은 PlanKnockback이 같이 본다.
+		Vec3 back = Vec3{0.f, 0.f, 0.f};
 		float dist = KNOCKBACK_DIST;
 		PlanKnockback(target, GetUnit(attackerId), fromPos, attackerId, back, dist);
 		StartPushback(target, back, fromPos, dist, KNOCKBACK_SPEED, /*bLookWhilePushed*/ false);
 		CancelAndStop(target);
+		target.staggerRemaining = std::max(target.staggerRemaining, STAGGER_ON_HIT); // 밀리는 동안 + 조금 더 휘청
 
 		// 화면 쪽이 피격 모션을 재생한다 — 밀리는 시간을 같이 넘긴다(모션 길이를 맞출 수 있게).
 		// 애니 상태로는 못 보내는 이유는 OnKnockback 선언의 주석에 적어 뒀다.
@@ -1328,13 +1380,13 @@ void CombatSim::ApplyAreaDamage(const Unit& caster, const Vec3& center, float ra
 	const float r2 = radius * radius;
 	for (auto& [id, t] : _units)
 	{
-		if (!t.alive)                    continue;
-		if (t.faction == caster.faction) continue;   // 아군 오사는 없다
+		if (!t.alive) continue;
+		if (t.faction == caster.faction) continue; // 아군 오사는 없다
 
 		// 높이는 보지 않는다 — Sim은 평면이고 z는 포물선 연출용이다
 		const float dx = t.pos.x - center.x;
 		const float dy = t.pos.y - center.y;
-		if (dx * dx + dy * dy > r2)      continue;
+		if (dx * dx + dy * dy > r2) continue;
 
 		// 떨어진 자리에서 맞은 것으로 처리 — 방어/후면 판정은 일반 피격과 같은 길을 탄다
 		ResolveHit(t, center, damage);
@@ -1366,15 +1418,16 @@ void CombatSim::UpdateProjectiles(float dt)
 		// 경로상 '소유자와 다른 진영' 유닛 중 가장 가까운 것에 충돌 (아군은 관통 → 몸빵 가능).
 		// 판정 거리는 유닛마다 다르다 — 덩치 큰 쪽이 더 잘 맞는다. 몸이 얇아도 PROJ_HIT_MIN은
 		// 보장해, 반경을 줄인 유닛이 화살을 공짜로 피하지 않게 한다.
-		Unit* hit  = nullptr;
-		float best = 0.f;                                // '얼마나 깊이 들어왔나'로 비교한다
+		Unit* hit = nullptr;
+		float best = 0.f; // '얼마나 깊이 들어왔나'로 비교한다
 		for (auto& [id, u] : _units)
 		{
 			if (!u.alive) continue;
-			if (u.faction == p.ownerFaction) continue;   // 같은 편 관통
+			if (u.faction == p.ownerFaction) continue; // 같은 편 관통
 
 			const float reach = std::max(PROJ_HIT_MIN, u.bodyRadius);
-			Vec3 d = u.pos - p.pos; d.z = 0.f;
+			Vec3 d = u.pos - p.pos;
+			d.z = 0.f;
 			const float dd = d.Length();
 			if (dd > reach) continue;
 
@@ -1385,20 +1438,25 @@ void CombatSim::UpdateProjectiles(float dt)
 			if (!hit || depth > best || (depth == best && u.id < hit->id))
 			{
 				best = depth;
-				hit  = &u;
+				hit = &u;
 			}
 		}
 		if (hit)
 		{
-			ResolveHit(*hit, p.pos, p.damage);   // 가로챈 유닛(또는 목표)이 맞음 — 방어/크리는 ResolveHit에서
+			ResolveHit(*hit, p.pos, p.damage); // 가로챈 유닛(또는 목표)이 맞음 — 방어/크리는 ResolveHit에서
 			p.alive = false;
 			continue;
 		}
 
 		// 아직 안 맞았으면 목표 쪽으로 비행
 		Unit* target = GetUnit(p.targetId);
-		if (!target || !target->alive) { p.alive = false; continue; }
-		Vec3 to = target->pos - p.pos; to.z = 0.f;
+		if (!target || !target->alive)
+		{
+			p.alive = false;
+			continue;
+		}
+		Vec3 to = target->pos - p.pos;
+		to.z = 0.f;
 
 		const Vec3 prev = p.pos;
 		p.pos = p.pos + to.Normalized() * (p.speed * dt);
@@ -1420,5 +1478,5 @@ void CombatSim::UpdateProjectiles(float dt)
 		}
 	}
 	_projectiles.erase(std::remove_if(_projectiles.begin(), _projectiles.end(),
-		[](const Projectile& p) { return !p.alive; }), _projectiles.end());
+	                                  [](const Projectile& p) { return !p.alive; }), _projectiles.end());
 }

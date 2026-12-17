@@ -260,6 +260,11 @@ protected:
 	/** 지금 화면에 넣으려는 턴 유닛들. 연출 중 위치를 다시 읽기 위해 들고 있는다 */
 	TArray<uint64> CamFocusUnits;
 
+	/** 카메라가 따라가는 선택 유닛. 바뀌면 추적을 다시 켠다 */
+	uint64 CamFollowUnitId = 0;
+	/** 플레이어가 직접 시점을 옮겨 이번 선택의 추적을 끊었다 */
+	bool bCamFollowBroken = false;
+	
 	/** 떠 있는 모달 UI. 약참조 — 위젯이 사라지면 자동으로 '모달 없음'이 된다 */
 	TWeakObjectPtr<class UWidget> ModalWidget;
 };

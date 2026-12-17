@@ -10,7 +10,7 @@ public class FabledMercenariesEditorTarget : TargetRules
 		Type = TargetType.Editor;
 		bOverrideBuildEnvironment = true;
 		DefaultBuildSettings = BuildSettingsVersion.V6;
-		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_7;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_9;
 		ExtraModuleNames.Add("FabledMercenaries");
 	}
 }

@@ -956,9 +956,20 @@ void AFMSimManager::IssueMoveCommand(uint64 UnitId, const FVector& WorldPos)
 	Sim.IssueCommand(UnitId, mv, false);
 }
 
+float AFMSimManager::RayToBodyDist(const Unit& U, const FVector& RayOrigin, const FVector& RayDir) const
+{
+	constexpr float BodyHeight = 180.f;     // 발밑 → 머리
+	constexpr float RayLength  = 100000.f;  // 화면 안쪽으로 충분히 길게
 
-// 클릭 지점 근처(반경 안) 유닛 중 가장 가까운 것의 id. 없으면 0.
-uint64 AFMSimManager::FindUnitNear(const FVector& WorldPos, float Radius) const
+	const FVector Feet(U.pos.x, U.pos.y, GroundZAt(U.pos.x, U.pos.y));
+	const FVector Head = Feet + FVector(0.f, 0.f, BodyHeight);
+
+	FVector OnBody, OnRay;
+	FMath::SegmentDistToSegmentSafe(Feet, Head, RayOrigin, RayOrigin + RayDir * RayLength, OnBody, OnRay);
+	return FVector::Dist(OnBody, OnRay);
+}
+
+uint64 AFMSimManager::FindUnitOnRay(const FVector& RayOrigin, const FVector& RayDir, float Radius) const
 {
 	uint64 Best = 0;
 	float  BestDist = Radius;
@@ -966,22 +977,22 @@ uint64 AFMSimManager::FindUnitNear(const FVector& WorldPos, float Radius) const
 	{
 		const Unit& U = Pair.second;
 		if (!U.alive) continue;   // 시체는 선택 대상 아님 (액터는 남아도 클릭은 통과)
-		// 탑다운 선택 → Z 무시하고 XY 평면 거리만 비교 (클릭은 바닥 Z, 유닛은 Sim z=0이라 3D로 하면 절대 안 잡힘)
-		float D = FVector::Dist2D(WorldPos, FVector(U.pos.x, U.pos.y, U.pos.z));
+
+		const float D = RayToBodyDist(U, RayOrigin, RayDir);
 		if (D < BestDist) { BestDist = D; Best = Pair.first; }   // Pair.first = 유닛 id
 	}
 	return Best;
 }
 
-void AFMSimManager::HandleClick(const FVector& WorldPos)
+void AFMSimManager::HandleClick(const FVector& RayOrigin, const FVector& RayDir)
 {
 	const uint64 Prev = SelectedUnitId;
-	const uint64 Hit = FindUnitNear(WorldPos, 50.f);
+	const uint64 Hit = FindUnitOnRay(RayOrigin, RayDir, 70.f);
 	if (Hit == 0) return;
 
 	SelectedUnitId = Hit;
 	bTargeting = false;
-	
+
 	// 리스트가 떠 있는데 다른 유닛을 골랐으면 → 리스트 닫고 링 복귀
 	if (bMenuOpen && SelectedUnitId != Prev)
 		OnMenuCancel.Broadcast();
@@ -1323,19 +1334,22 @@ void AFMSimManager::MoveSelectedAlong(const TArray<FVector>& Waypoints, const FV
 	bTargeting = false;
 }
 
-uint64 AFMSimManager::FindEnemyNear(const FVector& WorldPos, float Radius) const
+
+uint64 AFMSimManager::FindEnemyOnRay(const FVector& RayOrigin, const FVector& RayDir, float Radius) const
 {
 	uint64 Best = 0;
 	float  BestDist = Radius;
 	for (const auto& Pair : Sim.Units())
 	{
 		const Unit& U = Pair.second;
-		if (U.faction != Faction::Hostile || !U.alive) continue;   // 적 + 살아있음만
-		float D = FVector::Dist2D(WorldPos, FVector(U.pos.x, U.pos.y, U.pos.z));
+		if (U.faction != Faction::Hostile || !U.alive) continue;
+
+		const float D = RayToBodyDist(U, RayOrigin, RayDir);
 		if (D < BestDist) { BestDist = D; Best = Pair.first; }
 	}
 	return Best;
 }
+
 
 void AFMSimManager::AttackTarget(uint64 TargetId)
 {
@@ -1502,7 +1516,7 @@ FSkillInfo AFMSimManager::FindSkillInfo(int32 SkillType) const
 	return FSkillInfo();   // 못 찾음 (SkillType=0)
 }
 
-uint64 AFMSimManager::FindUnitNearFiltered(const FVector& WorldPos, float Radius, int32 Filter) const
+uint64 AFMSimManager::FindUnitOnRayFiltered(const FVector& RayOrigin, const FVector& RayDir, float Radius, int32 Filter) const
 {
 	// 기준 진영 = 시전자(선택 유닛)의 진영
 	auto SelIt = Sim.Units().find(SelectedUnitId);
@@ -1520,7 +1534,7 @@ uint64 AFMSimManager::FindUnitNearFiltered(const FVector& WorldPos, float Radius
 		if (Filter == (int32)TargetFilter::Ally  && U.faction != MyFaction) continue;
 		if (Filter == (int32)TargetFilter::Enemy && U.faction == MyFaction) continue;
 
-		float D = FVector::Dist2D(WorldPos, FVector(U.pos.x, U.pos.y, U.pos.z));
+		const float D = RayToBodyDist(U, RayOrigin, RayDir);
 		if (D < BestDist) { BestDist = D; Best = Pair.first; }
 	}
 	return Best;

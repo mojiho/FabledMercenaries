@@ -52,7 +52,7 @@ void AFabledMercenariesPlayerController::BeginPlay()
 	if (ChatWidgetClass && !ChatWidget)
 	{
 		ChatWidget = CreateWidget<UFMChatWidget>(this, ChatWidgetClass);
-		if (ChatWidget) ChatWidget->AddToViewport(10);   // HUD(기본 0) 위
+		if (ChatWidget) ChatWidget->AddToViewport(10); // HUD(기본 0) 위
 	}
 
 	// 데미지 팝업도 전투 중에 보여야 하므로 HUD 밖. 채팅창보다 아래에 깔아
@@ -150,12 +150,16 @@ void AFabledMercenariesPlayerController::SetupInputComponent()
 	Super::SetupInputComponent();
 
 	// 직접 좌클릭 바인딩 (Enhanced Input IA와 무관하게 항상 발동)
-	InputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AFabledMercenariesPlayerController::OnClickCommand);
-	InputComponent->BindKey(EKeys::LeftMouseButton, IE_Released, this, &AFabledMercenariesPlayerController::OnLeftReleased);
+	InputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this,
+	                        &AFabledMercenariesPlayerController::OnClickCommand);
+	InputComponent->BindKey(EKeys::LeftMouseButton, IE_Released, this,
+	                        &AFabledMercenariesPlayerController::OnLeftReleased);
 	UE_LOG(LogTemp, Warning, TEXT("[FM] SetupInputComponent: LMB bound"));
 
-	InputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AFabledMercenariesPlayerController::OnRightClickPressed);
-	InputComponent->BindKey(EKeys::RightMouseButton, IE_Released, this, &AFabledMercenariesPlayerController::OnRightClickReleased);
+	InputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this,
+	                        &AFabledMercenariesPlayerController::OnRightClickPressed);
+	InputComponent->BindKey(EKeys::RightMouseButton, IE_Released, this,
+	                        &AFabledMercenariesPlayerController::OnRightClickReleased);
 
 	// 채팅 — Enhanced Input 액션을 따로 만들지 않고 키를 직접 묶는다(마우스와 같은 방식).
 	// 숫자패드 Enter는 따로 없다 — 언리얼이 둘 다 EKeys::Enter로 넘긴다.
@@ -165,7 +169,7 @@ void AFabledMercenariesPlayerController::SetupInputComponent()
 	// HUD 버튼이 포커스를 쥐고 있거나 입력 모드가 UI Only여도 채팅이 열리게 하기 위한 것이고,
 	// 여기 묶인 키는 그 창이 아직 없을 때만 쓰인다. 전처리기가 처리하면 여기까지 오지 않으므로
 	// 두 번 발동할 일은 없다
-	InputComponent->BindKey(EKeys::Enter,  IE_Pressed, this, &AFabledMercenariesPlayerController::OnChatToggle);
+	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &AFabledMercenariesPlayerController::OnChatToggle);
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &AFabledMercenariesPlayerController::OnChatCancel);
 
 	//InputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AFabledMercenariesPlayerController::OnRightClickCommand);
@@ -175,7 +179,8 @@ void AFabledMercenariesPlayerController::SetupInputComponent()
 	if (IsLocalPlayerController())
 	{
 		// Add Input Mapping Context
-		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<
+			UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
 		{
 			Subsystem->AddMappingContext(DefaultMappingContext, 0);
 		}
@@ -184,34 +189,52 @@ void AFabledMercenariesPlayerController::SetupInputComponent()
 		if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(InputComponent))
 		{
 			// Set up mouse input events
-			EnhancedInputComponent->BindAction(SetDestinationClickAction, ETriggerEvent::Started, this, &AFabledMercenariesPlayerController::OnInputStarted);
-			EnhancedInputComponent->BindAction(SetDestinationClickAction, ETriggerEvent::Triggered, this, &AFabledMercenariesPlayerController::OnSetDestinationTriggered);
-			EnhancedInputComponent->BindAction(SetDestinationClickAction, ETriggerEvent::Completed, this, &AFabledMercenariesPlayerController::OnSetDestinationReleased);
-			EnhancedInputComponent->BindAction(SetDestinationClickAction, ETriggerEvent::Canceled, this, &AFabledMercenariesPlayerController::OnSetDestinationReleased);
+			EnhancedInputComponent->BindAction(SetDestinationClickAction, ETriggerEvent::Started, this,
+			                                   &AFabledMercenariesPlayerController::OnInputStarted);
+			EnhancedInputComponent->BindAction(SetDestinationClickAction, ETriggerEvent::Triggered, this,
+			                                   &AFabledMercenariesPlayerController::OnSetDestinationTriggered);
+			EnhancedInputComponent->BindAction(SetDestinationClickAction, ETriggerEvent::Completed, this,
+			                                   &AFabledMercenariesPlayerController::OnSetDestinationReleased);
+			EnhancedInputComponent->BindAction(SetDestinationClickAction, ETriggerEvent::Canceled, this,
+			                                   &AFabledMercenariesPlayerController::OnSetDestinationReleased);
 
 			// Set up touch input events
-			EnhancedInputComponent->BindAction(SetDestinationTouchAction, ETriggerEvent::Started, this, &AFabledMercenariesPlayerController::OnInputStarted);
-			EnhancedInputComponent->BindAction(SetDestinationTouchAction, ETriggerEvent::Triggered, this, &AFabledMercenariesPlayerController::OnTouchTriggered);
-			EnhancedInputComponent->BindAction(SetDestinationTouchAction, ETriggerEvent::Completed, this, &AFabledMercenariesPlayerController::OnTouchReleased);
-			EnhancedInputComponent->BindAction(SetDestinationTouchAction, ETriggerEvent::Canceled, this, &AFabledMercenariesPlayerController::OnTouchReleased);
+			EnhancedInputComponent->BindAction(SetDestinationTouchAction, ETriggerEvent::Started, this,
+			                                   &AFabledMercenariesPlayerController::OnInputStarted);
+			EnhancedInputComponent->BindAction(SetDestinationTouchAction, ETriggerEvent::Triggered, this,
+			                                   &AFabledMercenariesPlayerController::OnTouchTriggered);
+			EnhancedInputComponent->BindAction(SetDestinationTouchAction, ETriggerEvent::Completed, this,
+			                                   &AFabledMercenariesPlayerController::OnTouchReleased);
+			EnhancedInputComponent->BindAction(SetDestinationTouchAction, ETriggerEvent::Canceled, this,
+			                                   &AFabledMercenariesPlayerController::OnTouchReleased);
 
 			// 마우스 휠 줌
-			EnhancedInputComponent->BindAction(ZoomAction, ETriggerEvent::Triggered, this, &AFabledMercenariesPlayerController::OnZoom);
-			
+			EnhancedInputComponent->BindAction(ZoomAction, ETriggerEvent::Triggered, this,
+			                                   &AFabledMercenariesPlayerController::OnZoom);
+
 			// 키보드 마우스 컨트롤
-			EnhancedInputComponent->BindAction(CameraMoveAction, ETriggerEvent::Triggered, this, &AFabledMercenariesPlayerController::OnCameraMove);
-			EnhancedInputComponent->BindAction(CameraRotateAction, ETriggerEvent::Triggered, this, &AFabledMercenariesPlayerController::OnCameraRotate);
+			EnhancedInputComponent->BindAction(CameraMoveAction, ETriggerEvent::Triggered, this,
+			                                   &AFabledMercenariesPlayerController::OnCameraMove);
+			EnhancedInputComponent->BindAction(CameraRotateAction, ETriggerEvent::Triggered, this,
+			                                   &AFabledMercenariesPlayerController::OnCameraRotate);
 
 
 			// 우클릭 드래그 패닝
-			EnhancedInputComponent->BindAction(DragHoldAction, ETriggerEvent::Started,   this, &AFabledMercenariesPlayerController::OnDragStart);
-			EnhancedInputComponent->BindAction(DragHoldAction, ETriggerEvent::Completed, this, &AFabledMercenariesPlayerController::OnDragEnd);
-			EnhancedInputComponent->BindAction(DragHoldAction, ETriggerEvent::Canceled,  this, &AFabledMercenariesPlayerController::OnDragEnd);
-			EnhancedInputComponent->BindAction(DragMoveAction, ETriggerEvent::Triggered, this, &AFabledMercenariesPlayerController::OnDragMove);
+			EnhancedInputComponent->BindAction(DragHoldAction, ETriggerEvent::Started, this,
+			                                   &AFabledMercenariesPlayerController::OnDragStart);
+			EnhancedInputComponent->BindAction(DragHoldAction, ETriggerEvent::Completed, this,
+			                                   &AFabledMercenariesPlayerController::OnDragEnd);
+			EnhancedInputComponent->BindAction(DragHoldAction, ETriggerEvent::Canceled, this,
+			                                   &AFabledMercenariesPlayerController::OnDragEnd);
+			EnhancedInputComponent->BindAction(DragMoveAction, ETriggerEvent::Triggered, this,
+			                                   &AFabledMercenariesPlayerController::OnDragMove);
 		}
 		else
 		{
-			UE_LOG(LogFabledMercenaries, Error, TEXT("'%s' Failed to find an Enhanced Input Component! This template is built to use the Enhanced Input system. If you intend to use the legacy system, then you will need to update this C++ file."), *GetNameSafe(this));
+			UE_LOG(LogFabledMercenaries, Error,
+			       TEXT(
+				       "'%s' Failed to find an Enhanced Input Component! This template is built to use the Enhanced Input system. If you intend to use the legacy system, then you will need to update this C++ file."
+			       ), *GetNameSafe(this));
 		}
 	}
 }
@@ -228,10 +251,10 @@ void AFabledMercenariesPlayerController::OnSetDestinationTriggered()
 {
 	// We flag that the input is being pressed
 	FollowTime += GetWorld()->GetDeltaSeconds();
-	
+
 	// Update the move destination to wherever the cursor is pointing at
 	UpdateCachedDestination();
-	
+
 	// (템플릿: 캐릭터를 커서 쪽으로 이동 — RTS라 Sim이 대신 하므로 끔)
 	//APawn* ControlledPawn = GetPawn();
 	//if (ControlledPawn != nullptr)
@@ -247,7 +270,8 @@ void AFabledMercenariesPlayerController::OnSetDestinationReleased()
 	// 여기(템플릿 Enhanced Input)는 커서 클릭 이펙트만.
 	if (FollowTime <= ShortPressThreshold)
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, FXCursor, CachedDestination, FRotator::ZeroRotator, FVector(1.f, 1.f, 1.f), true, true, ENCPoolMethod::None, true);
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, FXCursor, CachedDestination, FRotator::ZeroRotator,
+		                                               FVector(1.f, 1.f, 1.f), true, true, ENCPoolMethod::None, true);
 	}
 
 	FollowTime = 0.f;
@@ -277,11 +301,13 @@ void AFabledMercenariesPlayerController::OnClickCommand()
 		else
 		{
 			// 유닛 지정 — 진영 필터에 맞는 유닛만
-			uint64 Target = Mgr->FindUnitNearFiltered(Hit.Location, 60.f, PendingTargetFilter);
+			FVector RayO, RayD;
+			const uint64 Target = DeprojectMousePositionToWorld(RayO, RayD)
+				? Mgr->FindUnitOnRayFiltered(RayO, RayD, 70.f, PendingTargetFilter) : 0;
 			if (Target != 0)
 				Mgr->CastSkill(PendingSkillType, Target);
 			else
-				Mgr->SetTargeting(false);   // 유효 대상 없음 = 취소, 링 복구
+				Mgr->SetTargeting(false); // 유효 대상 없음 = 취소, 링 복구
 		}
 		bSkillMode = false;
 		return;
@@ -304,46 +330,49 @@ void AFabledMercenariesPlayerController::OnClickCommand()
 			if (Npc->TryTalk()) return;
 
 		Mgr->IssueMoveCommand(Mgr->GetAvatarUnitId(), Hit.Location);
-		bWorldDragMove     = true;          // 누르고 있는 동안 PlayerTick이 목적지를 계속 갱신
-		WorldDragTimer     = 0.f;
+		bWorldDragMove = true; // 누르고 있는 동안 PlayerTick이 목적지를 계속 갱신
+		WorldDragTimer = 0.f;
 		WorldDragLastPoint = Hit.Location;
 		return;
 	}
-	
-	Mgr->HandleClick(Hit.Location);
+
+	FVector RayO, RayD;
+	if (DeprojectMousePositionToWorld(RayO, RayD))
+		Mgr->HandleClick(RayO, RayD);
 }
 
 void AFabledMercenariesPlayerController::ChooseSkill(int32 SkillType)
 {
-	AFMSimManager* Mgr = Cast<AFMSimManager>(UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass()));
+	AFMSimManager* Mgr = Cast<AFMSimManager>(
+		UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass()));
 	if (!Mgr) return;
-	
+
 	const FSkillInfo Info = Mgr->FindSkillInfo(SkillType);
-	if (Info.SkillType == 0) return;		// 스킬 타입 에러
-	if (!Info.bCanCast) return;				// MP 부족 / 쿨다운 중 (버튼도 비활성이지만 이중 방어)
-	
+	if (Info.SkillType == 0) return; // 스킬 타입 에러
+	if (!Info.bCanCast) return; // MP 부족 / 쿨다운 중 (버튼도 비활성이지만 이중 방어)
+
 	// -- 즉시 발동 : 조준 단계 없이 바로 시전 --
 	if (Info.TargetMode == (int32)TargetMode::Instant)
 	{
-		Mgr->CancelMenu();          // 목록 창 닫기
+		Mgr->CancelMenu(); // 목록 창 닫기
 		Mgr->CastSkill(SkillType, 0);
 		return;
 	}
-	
+
 	// 유닛 지점 지정 : 클릭 대기 모드.
 	bSkillMode = true;
 	PendingSkillType = SkillType;
 	PendingTargetMode = Info.TargetMode;
 	PendingTargetFilter = Info.TargetFilter;
-	PendingSkillRadius = Info.Radius;   // 범위 마법이면 조준 미리보기 원을 실제 피해 범위로 그린다
-	Mgr->SetTargeting(true);	// 링 숨김 (선택은 유지 → 어느 유닛이 시전할지 앎)
-	Mgr->CancelMenu();			// 목록 창 닫기 (대상 클릭을 가리지 않게)
+	PendingSkillRadius = Info.Radius; // 범위 마법이면 조준 미리보기 원을 실제 피해 범위로 그린다
+	Mgr->SetTargeting(true); // 링 숨김 (선택은 유지 → 어느 유닛이 시전할지 앎)
+	Mgr->CancelMenu(); // 목록 창 닫기 (대상 클릭을 가리지 않게)
 }
 
 void AFabledMercenariesPlayerController::OnLeftReleased()
 {
-	bWorldDragMove = false;			// 월드맵 드레그 종료
-	
+	bWorldDragMove = false; // 월드맵 드레그 종료
+
 	if (!bMoveMode || !bAiming) return;
 	bAiming = false;
 
@@ -352,9 +381,11 @@ void AFabledMercenariesPlayerController::OnLeftReleased()
 	AFMSimManager* Mgr = Cast<AFMSimManager>(
 		UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass()));
 	if (!Mgr) return;
-	
+
 	// 뗀 지점에 적이 있으면 → 이동 대신 공격
-	uint64 Enemy = Mgr->FindEnemyNear(Hit.Location, 60.f);
+	// 기존: uint64 Enemy = Mgr->FindEnemyNear(Hit.Location, 60.f);
+	FVector RayO, RayD;
+	const uint64 Enemy = DeprojectMousePositionToWorld(RayO, RayD) ? Mgr->FindEnemyOnRay(RayO, RayD, 70.f) : 0;
 	if (Enemy != 0)
 	{
 		Mgr->AttackTarget(Enemy);
@@ -363,9 +394,10 @@ void AFabledMercenariesPlayerController::OnLeftReleased()
 		UE_LOG(LogTemp, Warning, TEXT("[FM] 공격 명령 -> %llu"), Enemy);
 		return;
 	}
-	
+
 	// 드래그 방향 = 도착지 → 뗀 지점 (조금이라도 끌었을 때만)
-	FVector Dir = Hit.Location - AimPoint;  Dir.Z = 0.f;
+	FVector Dir = Hit.Location - AimPoint;
+	Dir.Z = 0.f;
 	const bool bHasFacing = Dir.SizeSquared() > (30.f * 30.f);
 	const FVector Facing = bHasFacing ? Dir.GetSafeNormal() : FVector::ZeroVector;
 
@@ -412,18 +444,20 @@ void AFabledMercenariesPlayerController::OnZoom(const FInputActionValue& Value)
 
 void AFabledMercenariesPlayerController::OnCameraMove(const FInputActionValue& Value)
 {
-	if (IsChatTyping()) return;                            // 채팅 입력 중 — WASD는 글자다
+	if (IsChatTyping()) return; // 채팅 입력 중 — WASD는 글자다
 
-	FVector2D Axis = Value.Get<FVector2D>();               // WASD → (X=좌우, Y=앞뒤)
+	FVector2D Axis = Value.Get<FVector2D>(); // WASD → (X=좌우, Y=앞뒤)
+	if (!Axis.IsNearlyZero()) bCamFollowBroken = true; // 직접 옮겼다 — 선택 유닛에 다시 끌려가지 않게
+
 	if (AFM_CameraPawn* Cam = Cast<AFM_CameraPawn>(GetPawn()))
 		Cam->MoveCamera(Axis);
 }
 
 void AFabledMercenariesPlayerController::OnCameraRotate(const FInputActionValue& Value)
 {
-	if (IsChatTyping()) return;                            // 채팅 입력 중 — QE는 글자다
+	if (IsChatTyping()) return; // 채팅 입력 중 — QE는 글자다
 
-	float Axis = Value.Get<float>();                       // QE → (-1 / +1)
+	float Axis = Value.Get<float>(); // QE → (-1 / +1)
 	if (AFM_CameraPawn* Cam = Cast<AFM_CameraPawn>(GetPawn()))
 		Cam->RotateCamera(Axis);
 }
@@ -495,7 +529,7 @@ void AFabledMercenariesPlayerController::OnRightClickCommand()
 	AFMSimManager* Mgr = Cast<AFMSimManager>(
 		UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass()));
 
-	if (Mgr && Mgr->IsEncounterIntroPlaying()) return;   // 연출 중 점프/취소 무시
+	if (Mgr && Mgr->IsEncounterIntroPlaying()) return; // 연출 중 점프/취소 무시
 
 	// 목록이 떠 있으면 → 목록만 닫고 선택 유지 (= 링으로 복귀)
 	if (Mgr && Mgr->IsMenuOpen())
@@ -515,7 +549,7 @@ void AFabledMercenariesPlayerController::OnRightClickCommand()
 	}
 
 	// 평소 취소: 모드 해제 + 선택 해제
-	bMoveMode  = false;
+	bMoveMode = false;
 	bSkillMode = false;
 	PendingWaypoints.Empty();
 	if (Mgr) Mgr->ClearSelection();
@@ -525,267 +559,285 @@ void AFabledMercenariesPlayerController::EnterMoveMode()
 {
 	bMoveMode = true;
 	PendingWaypoints.Empty();
-	
+
 	UE_LOG(LogTemp, Warning, TEXT("[FM] 이동 모드 ON"));
 	if (AFMSimManager* Mgr = Cast<AFMSimManager>(
 		UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass())))
 	{
-		Mgr->SetTargeting(true);      // ← 버튼 누른 순간 링 사라짐 (선택은 유지)
+		Mgr->SetTargeting(true); // ← 버튼 누른 순간 링 사라짐 (선택은 유지)
 	}
-
 }
 
 void AFabledMercenariesPlayerController::PlayerTick(float DeltaTime)
 {
-    Super::PlayerTick(DeltaTime);
+	Super::PlayerTick(DeltaTime);
 
 	// 월드맵 드레그 모드 : 누르고 있는동안 커서 지점으로 목적지를 갱신한다.
 	if (bWorldDragMove)
 	{
 		// 게임 창 밖에서 버튼을 떼면 Released 이벤트를 놓칠 수 있어 직접 확인
-		AFMSimManager* IntroMgr = Cast<AFMSimManager>(UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass()));
+		AFMSimManager* IntroMgr = Cast<AFMSimManager>(
+			UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass()));
 		if (!IsInputKeyDown(EKeys::LeftMouseButton) || (IntroMgr && IntroMgr->IsEncounterIntroPlaying()))
 		{
-			bWorldDragMove = false;   // 뗐거나, 인카운터 연출이 시작됨
+			bWorldDragMove = false; // 뗐거나, 인카운터 연출이 시작됨
 		}
 		else
 		{
 			WorldDragTimer += DeltaTime;
-			
+
 			FHitResult DragHit;
 			// 너무 자주 보내지 않게 , 커서가 땅 위에 있을 때 만 , 커서가 일정 이상 움직였을 때 만
-			if (WorldDragTimer >= 0.1f && GetHitResultUnderCursor(ECC_Visibility, false, DragHit) && FVector::Dist2D(DragHit.Location, WorldDragLastPoint) > 30.f)
+			if (WorldDragTimer >= 0.1f && GetHitResultUnderCursor(ECC_Visibility, false, DragHit) && FVector::Dist2D(
+				DragHit.Location, WorldDragLastPoint) > 30.f)
 			{
-				if (AFMSimManager* DragMgr = Cast<AFMSimManager>(UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass())))
+				if (AFMSimManager* DragMgr = Cast<AFMSimManager>(
+					UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass())))
 				{
 					DragMgr->IssueMoveCommand(DragMgr->GetAvatarUnitId(), DragHit.Location);
-					WorldDragLastPoint  = DragHit.Location;
+					WorldDragLastPoint = DragHit.Location;
 					WorldDragTimer = 0.f;
 				}
 			}
 		}
 	}
-    // 카메라 추적 — 링이 떠있는 동안(유닛 선택 중)엔 그 유닛,
-    // 월드맵·탐험맵(전투 밖)에선 아바타를 따라간다
-    if (AFMSimManager* SelMgr = Cast<AFMSimManager>(
-        UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass())))
-    {
-        // 예약해 둔 점프 — 착지하는 프레임에 바로 나간다.
-        // 예약해 둔 사이에 전투가 시작됐을 수도 있으므로 조건은 다시 본다
-        if (JumpBufferLeft > 0.f)
-        {
-            JumpBufferLeft -= DeltaTime;
-            const bool bCanJump = !SelMgr->IsEncounterIntroPlaying()
-                && (SelMgr->bIsWorldMap || !SelMgr->IsInCombat());
-            if (!bCanJump || SelMgr->JumpAvatar()) JumpBufferLeft = 0.f;
-        }
+	// 카메라 추적 — 링이 떠있는 동안(유닛 선택 중)엔 그 유닛,
+	// 월드맵·탐험맵(전투 밖)에선 아바타를 따라간다
+	if (AFMSimManager* SelMgr = Cast<AFMSimManager>(
+		UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass())))
+	{
+		// 예약해 둔 점프 — 착지하는 프레임에 바로 나간다.
+		// 예약해 둔 사이에 전투가 시작됐을 수도 있으므로 조건은 다시 본다
+		if (JumpBufferLeft > 0.f)
+		{
+			JumpBufferLeft -= DeltaTime;
+			const bool bCanJump = !SelMgr->IsEncounterIntroPlaying()
+				&& (SelMgr->bIsWorldMap || !SelMgr->IsInCombat());
+			if (!bCanJump || SelMgr->JumpAvatar()) JumpBufferLeft = 0.f;
+		}
 
-        FVector SelPos = FVector::ZeroVector;
-        const bool bFollowSelected = SelMgr->HasSelectedUnit() && SelMgr->GetSelectedUnitWorldPos(SelPos);
-        const bool bFollowAvatar   = !bFollowSelected
-            && (SelMgr->bIsWorldMap || !SelMgr->IsInCombat())
-            && SelMgr->GetAvatarWorldPos(SelPos);
-        if (bFollowSelected || bFollowAvatar)
-        {
-            if (AFM_CameraPawn* Cam = Cast<AFM_CameraPawn>(GetPawn()))
-            {
-                const FVector Cur = Cam->GetActorLocation();
-                const FVector Tgt(SelPos.X, SelPos.Y, Cur.Z);   // XY만 따라감(높이·각도는 유지)
-                Cam->SetActorLocation(FMath::VInterpTo(Cur, Tgt, DeltaTime, 10.f));
-            }
-        }
-    	// ── 턴 연출: 턴이 찬 아군이 화면 밖이면 줌 아웃해서 담는다 ──
-    	// 줌 아웃은 화면에서 무언가를 '빼지' 않는다. 그래서 보고 있던 것·선택한 유닛은
-    	// 저절로 화면에 남고, 피봇과 각도는 건드릴 필요가 없다 — 붐 길이 하나만 움직인다
-    	if (AFM_CameraPawn* Cam = Cast<AFM_CameraPawn>(GetPawn()))
-    	{
-    		if (!SelMgr->IsInCombat() || SelMgr->IsEncounterIntroPlaying())
-    		{
-    			CamFocusUnits.Reset();
-    		}
-    		else
-    		{
-    			// 연출 중이 아닐 때만 새 대상을 받는다.
-    			// 연출 중에 받으면 중간에 대상이 갈려서 줌이 떤다
-    			if (!Cam->IsExpanding())
-    			{
-    				CamFocusUnits.Reset();
-    				SelMgr->ConsumeTurnReadyEvents(CamFocusUnits);
-    			}
+		FVector SelPos = FVector::ZeroVector;
 
-    			// 대상들의 '지금' 좌표. 위의 추적 코드가 피봇을 매 프레임 움직이고
-    			// 대상도 걸어가므로, 한 번 잰 값은 다음 프레임에 이미 낡는다
-    			// 유닛 키(cm). GetUnitWorldPos는 발밑을 주는데, 내려다보는 카메라에서는
-    			// 머리가 발밑보다 화면 위쪽에 맺힌다 — 발밑만 넣으면 머리가 잘린다
-    			constexpr float UnitHeadHeight = 180.f;
+		// 새 유닛을 고르면 다시 따라간다. HasSelectedUnit()이 아니라 원본 id로 봐야 한다 —
+		// 목록을 열었다 닫을 때(bMenuOpen) 그게 잠깐 false가 되므로, 그걸로 보면 닫는 순간 카메라가 되끌려 간다
+		const uint64 SelId = SelMgr->GetSelectedUnitId();
+		if (SelId != CamFollowUnitId)
+		{
+			CamFollowUnitId = SelId;
+			bCamFollowBroken = false;
+		}
 
-    			TArray<FVector> Pts;
-    			for (uint64 Id : CamFocusUnits)
-    			{
-    				FVector P;
-    				if (SelMgr->GetUnitWorldPos(Id, P))   // 죽어 사라진 id는 여기서 조용히 빠진다
-    				{
-    					// 화면 아래쪽에 걸리면 반대로 발이 잘린다. 둘 다 넣고 심한 쪽에 맞춘다
-    					Pts.Add(P);
-    					Pts.Add(P + FVector(0.f, 0.f, UnitHeadHeight));
-    				}
-    			}
+		const bool bFollowSelected = SelMgr->HasSelectedUnit() && !bCamFollowBroken
+			&& SelMgr->GetSelectedUnitWorldPos(SelPos);
+		const bool bFollowAvatar = !bFollowSelected
+			&& (SelMgr->bIsWorldMap || !SelMgr->IsInCombat())
+			&& SelMgr->GetAvatarWorldPos(SelPos);
+		if (bFollowSelected || bFollowAvatar)
+		{
+			if (AFM_CameraPawn* Cam = Cast<AFM_CameraPawn>(GetPawn()))
+			{
+				const FVector Cur = Cam->GetActorLocation();
+				const FVector Tgt(SelPos.X, SelPos.Y, Cur.Z); // XY만 따라감(높이·각도는 유지)
+				Cam->SetActorLocation(FMath::VInterpTo(Cur, Tgt, DeltaTime, 10.f));
+			}
+		}
+		// ── 턴 연출: 턴이 찬 아군이 화면 밖이면 줌 아웃해서 담는다 ──
+		// 줌 아웃은 화면에서 무언가를 '빼지' 않는다. 그래서 보고 있던 것·선택한 유닛은
+		// 저절로 화면에 남고, 피봇과 각도는 건드릴 필요가 없다 — 붐 길이 하나만 움직인다
+		if (AFM_CameraPawn* Cam = Cast<AFM_CameraPawn>(GetPawn()))
+		{
+			if (!SelMgr->IsInCombat() || SelMgr->IsEncounterIntroPlaying())
+			{
+				CamFocusUnits.Reset();
+			}
+			else
+			{
+				// 연출 중이 아닐 때만 새 대상을 받는다.
+				// 연출 중에 받으면 중간에 대상이 갈려서 줌이 떤다
+				if (!Cam->IsExpanding())
+				{
+					CamFocusUnits.Reset();
+					SelMgr->ConsumeTurnReadyEvents(CamFocusUnits);
+				}
 
-    			if (Pts.Num() > 0)
-    			{
-    				if (Cam->IsExpanding())
-    				{
-    					Cam->RaiseExpandTarget(Pts);
-    				}
-    				else if (!Cam->TryExpandToInclude(Pts))
-    				{
-    					// 이미 화면 안이다 / ZoomMax로도 안 들어온다 / 쿨다운 중 — 이번 건은 버린다
-    					CamFocusUnits.Reset();
-    				}
-    			}
-    		}
-    	}
-    }
+				// 대상들의 '지금' 좌표. 위의 추적 코드가 피봇을 매 프레임 움직이고
+				// 대상도 걸어가므로, 한 번 잰 값은 다음 프레임에 이미 낡는다
+				// 유닛 키(cm). GetUnitWorldPos는 발밑을 주는데, 내려다보는 카메라에서는
+				// 머리가 발밑보다 화면 위쪽에 맺힌다 — 발밑만 넣으면 머리가 잘린다
+				constexpr float UnitHeadHeight = 180.f;
 
-    // ── 스킬 대상 지정 중: 커서 바닥에 조준 표시 ──
-    if (bSkillMode)
-    {
-        FHitResult SkHit;
-        AFMSimManager* SkMgr = Cast<AFMSimManager>(
-            UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass()));
+				TArray<FVector> Pts;
+				for (uint64 Id : CamFocusUnits)
+				{
+					FVector P;
+					if (SelMgr->GetUnitWorldPos(Id, P)) // 죽어 사라진 id는 여기서 조용히 빠진다
+					{
+						// 화면 아래쪽에 걸리면 반대로 발이 잘린다. 둘 다 넣고 심한 쪽에 맞춘다
+						Pts.Add(P);
+						Pts.Add(P + FVector(0.f, 0.f, UnitHeadHeight));
+					}
+				}
 
-        if (SkMgr && GetHitResultUnderCursor(ECC_Visibility, false, SkHit))
-        {
-            const FVector Ground = SkHit.Location + FVector(0, 0, 5.f);
-            const bool bPointMode = (PendingTargetMode == (int32)TargetMode::Point);
+				if (Pts.Num() > 0)
+				{
+					if (Cam->IsExpanding())
+					{
+						Cam->RaiseExpandTarget(Pts);
+					}
+					else if (!Cam->TryExpandToInclude(Pts))
+					{
+						// 이미 화면 안이다 / ZoomMax로도 안 들어온다 / 쿨다운 중 — 이번 건은 버린다
+						CamFocusUnits.Reset();
+					}
+				}
+			}
+		}
+	}
 
-            // 커서 아래에 유효 대상이 있나 (OnClickCommand와 같은 반경/필터)
-            const uint64 Target = bPointMode ? 0
-                : SkMgr->FindUnitNearFiltered(SkHit.Location, 60.f, PendingTargetFilter);
-            const bool bValid = bPointMode || (Target != 0);
+	// ── 스킬 대상 지정 중: 커서 바닥에 조준 표시 ──
+	if (bSkillMode)
+	{
+		FHitResult SkHit;
+		AFMSimManager* SkMgr = Cast<AFMSimManager>(
+			UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass()));
 
-            const FColor Col = bValid ? FColor(80, 255, 120) : FColor(255, 190, 60);
+		if (SkMgr && GetHitResultUnderCursor(ECC_Visibility, false, SkHit))
+		{
+			const FVector Ground = SkHit.Location + FVector(0, 0, 5.f);
+			const bool bPointMode = (PendingTargetMode == (int32)TargetMode::Point);
 
-            // 조준 커서 (이중 원). 범위 마법이면 바깥 원이 곧 피해 범위 — 어디까지 맞는지 보고 찍는다
-            const float OuterR = (bPointMode && PendingSkillRadius > 0.f) ? PendingSkillRadius : 70.f;
-            DrawDebugCircle(GetWorld(), Ground, OuterR, 48, Col, false, -1.f, 0, 3.f,
-                FVector(1, 0, 0), FVector(0, 1, 0), false);
-            DrawDebugCircle(GetWorld(), Ground, 25.f, 24, Col, false, -1.f, 0, 2.f,
-                FVector(1, 0, 0), FVector(0, 1, 0), false);
+			// 커서 아래에 유효 대상이 있나 (OnClickCommand와 같은 반경/필터)
+			FVector RayO, RayD;
+			const uint64 Target = (bPointMode || !DeprojectMousePositionToWorld(RayO, RayD))
+									  ? 0
+									  : SkMgr->FindUnitOnRayFiltered(RayO, RayD, 70.f, PendingTargetFilter);
+			const bool bValid = bPointMode || (Target != 0);
 
-            // 시전자 → 커서 연결선
-            FVector CasterPos;
-            if (SkMgr->GetSelectedUnitWorldPos(CasterPos))
-                DrawGroundLine(CasterPos + FVector(0, 0, 15.f), Ground + FVector(0, 0, 10.f), Col);
+			const FColor Col = bValid ? FColor(80, 255, 120) : FColor(255, 190, 60);
 
-            // 유효 대상이면 그 유닛 강조
-            FVector TargetPos;
-            if (Target != 0 && SkMgr->GetUnitWorldPos(Target, TargetPos))
-                DrawDebugSphere(GetWorld(), TargetPos, 55.f, 16, Col, false, -1.f, 0, 3.f);
+			// 조준 커서 (이중 원). 범위 마법이면 바깥 원이 곧 피해 범위 — 어디까지 맞는지 보고 찍는다
+			const float OuterR = (bPointMode && PendingSkillRadius > 0.f) ? PendingSkillRadius : 70.f;
+			DrawDebugCircle(GetWorld(), Ground, OuterR, 48, Col, false, -1.f, 0, 3.f,
+			                FVector(1, 0, 0), FVector(0, 1, 0), false);
+			DrawDebugCircle(GetWorld(), Ground, 25.f, 24, Col, false, -1.f, 0, 2.f,
+			                FVector(1, 0, 0), FVector(0, 1, 0), false);
 
-            // 상태 문구 (DeltaTime 만큼만 유지 = 매 프레임 갱신)
-            DrawDebugString(GetWorld(), Ground + FVector(0, 0, 70.f),
-                bValid ? TEXT("스킬 시전 - 대상 선택") : TEXT("스킬 시전 - 대상 없음"),
-                nullptr, Col, DeltaTime, true);
-        }
-    }
+			// 시전자 → 커서 연결선
+			FVector CasterPos;
+			if (SkMgr->GetSelectedUnitWorldPos(CasterPos))
+				DrawGroundLine(CasterPos + FVector(0, 0, 15.f), Ground + FVector(0, 0, 10.f), Col);
 
-    if (!bMoveMode) return;
+			// 유효 대상이면 그 유닛 강조
+			FVector TargetPos;
+			if (Target != 0 && SkMgr->GetUnitWorldPos(Target, TargetPos))
+				DrawDebugSphere(GetWorld(), TargetPos, 55.f, 16, Col, false, -1.f, 0, 3.f);
 
-    FHitResult Hit;
-    if (!GetHitResultUnderCursor(ECC_Visibility, false, Hit)) return;
-    const FVector Cursor = Hit.Location + FVector(0, 0, 15);
+			// 상태 문구 (DeltaTime 만큼만 유지 = 매 프레임 갱신)
+			DrawDebugString(GetWorld(), Ground + FVector(0, 0, 70.f),
+			                bValid ? TEXT("스킬 시전 - 대상 선택") : TEXT("스킬 시전 - 대상 없음"),
+			                nullptr, Col, DeltaTime, true);
+		}
+	}
 
-    AFMSimManager* Mgr = Cast<AFMSimManager>(
-        UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass()));
-    if (!Mgr) return;
+	if (!bMoveMode) return;
 
-    FVector Prev;
-    if (!Mgr->GetSelectedUnitWorldPos(Prev)) return;
-    Prev += FVector(0, 0, 15);
+	FHitResult Hit;
+	if (!GetHitResultUnderCursor(ECC_Visibility, false, Hit)) return;
+	const FVector Cursor = Hit.Location + FVector(0, 0, 15);
 
-    // 유닛 → 각 예약점 (기존 색: 초록)
-    for (const FVector& WP : PendingWaypoints)
-    {
-        const FVector P = WP + FVector(0, 0, 15);
-        DrawGroundLine(Prev, P, FColor::Green);
-        DrawDebugSphere(GetWorld(), P, 18.f, 8, FColor::Green, false, -1.f, 0, 2.f);
-        Prev = P;
-    }
+	AFMSimManager* Mgr = Cast<AFMSimManager>(
+		UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass()));
+	if (!Mgr) return;
 
-    // 커서가 적 위인가? (적이면 선 끝을 적 위치에 고정)
-    FVector EnemyPos;
-    const uint64 Enemy = Mgr->FindEnemyNear(Hit.Location, 80.f);
-    const bool bEnemy = (Enemy != 0) && Mgr->GetUnitWorldPos(Enemy, EnemyPos);
-    if (bEnemy) EnemyPos += FVector(0, 0, 15);
+	FVector Prev;
+	if (!Mgr->GetSelectedUnitWorldPos(Prev)) return;
+	Prev += FVector(0, 0, 15);
 
-    if (bAiming)
-    {
-        const FVector Aim = AimPoint + FVector(0, 0, 15);
-        DrawGroundLine(Prev, Aim, FColor::Green);
-        DrawDebugSphere(GetWorld(), Aim, 40.f, 12, FColor(200, 200, 255), false, -1.f, 0, 1.5f);
+	// 유닛 → 각 예약점 (기존 색: 초록)
+	for (const FVector& WP : PendingWaypoints)
+	{
+		const FVector P = WP + FVector(0, 0, 15);
+		DrawGroundLine(Prev, P, FColor::Green);
+		DrawDebugSphere(GetWorld(), P, 18.f, 8, FColor::Green, false, -1.f, 0, 2.f);
+		Prev = P;
+	}
 
-        if (bEnemy)   // 적 조준 = 빨강 공격선
-        {
-            DrawGroundLine(Aim, EnemyPos, FColor::Red);
-            DrawDebugSphere(GetWorld(), EnemyPos, 45.f, 12, FColor::Red, false, -1.f, 0, 2.f);
-        }
-        else          // 도착 방향 화살표
-        {
-            FVector D = Cursor - Aim;  D.Z = 0.f;
-            if (D.SizeSquared() > 1.f)
-            {
-                const FVector Tip = Aim + D.GetSafeNormal() * 100.f;
-                DrawDebugDirectionalArrow(GetWorld(), Aim, Tip, 150.f, FColor::Yellow, false, -1.f, 0, 4.f);
-            }
-        }
-    }
-    else if (bEnemy)
-    {
-        // 커서가 적 → 선이 적에 고정 + 빨강(공격 예고)
-        DrawGroundLine(Prev, EnemyPos, FColor::Red);
-        DrawDebugSphere(GetWorld(), EnemyPos, 45.f, 12, FColor::Red, false, -1.f, 0, 2.f);
-    }
-    else
-    {
-        // 빈 땅 미리보기 (연한 파랑) + 고스트
-        DrawGroundLine(Prev, Cursor, FColor(200, 200, 255));
-        DrawDebugSphere(GetWorld(), Cursor, 40.f, 12, FColor(200, 200, 255), false, -1.f, 0, 1.5f);
-    }
+	// 커서가 적 위인가? (적이면 선 끝을 적 위치에 고정)
+	FVector EnemyPos;
+	// 기존: const uint64 Enemy = Mgr->FindEnemyNear(Hit.Location, 80.f);
+	FVector RayO, RayD;
+	const uint64 Enemy = DeprojectMousePositionToWorld(RayO, RayD) ? Mgr->FindEnemyOnRay(RayO, RayD, 70.f) : 0;
+	const bool bEnemy = (Enemy != 0) && Mgr->GetUnitWorldPos(Enemy, EnemyPos);
+	if (bEnemy) EnemyPos += FVector(0, 0, 15);
+
+	if (bAiming)
+	{
+		const FVector Aim = AimPoint + FVector(0, 0, 15);
+		DrawGroundLine(Prev, Aim, FColor::Green);
+		DrawDebugSphere(GetWorld(), Aim, 40.f, 12, FColor(200, 200, 255), false, -1.f, 0, 1.5f);
+
+		if (bEnemy) // 적 조준 = 빨강 공격선
+		{
+			DrawGroundLine(Aim, EnemyPos, FColor::Red);
+			DrawDebugSphere(GetWorld(), EnemyPos, 45.f, 12, FColor::Red, false, -1.f, 0, 2.f);
+		}
+		else // 도착 방향 화살표
+		{
+			FVector D = Cursor - Aim;
+			D.Z = 0.f;
+			if (D.SizeSquared() > 1.f)
+			{
+				const FVector Tip = Aim + D.GetSafeNormal() * 100.f;
+				DrawDebugDirectionalArrow(GetWorld(), Aim, Tip, 150.f, FColor::Yellow, false, -1.f, 0, 4.f);
+			}
+		}
+	}
+	else if (bEnemy)
+	{
+		// 커서가 적 → 선이 적에 고정 + 빨강(공격 예고)
+		DrawGroundLine(Prev, EnemyPos, FColor::Red);
+		DrawDebugSphere(GetWorld(), EnemyPos, 45.f, 12, FColor::Red, false, -1.f, 0, 2.f);
+	}
+	else
+	{
+		// 빈 땅 미리보기 (연한 파랑) + 고스트
+		DrawGroundLine(Prev, Cursor, FColor(200, 200, 255));
+		DrawDebugSphere(GetWorld(), Cursor, 40.f, 12, FColor(200, 200, 255), false, -1.f, 0, 1.5f);
+	}
 }
 
 void AFabledMercenariesPlayerController::DrawGroundLine(const FVector& A, const FVector& B, FColor Color)
+{
+	const int32 Steps = 20; // 조각 수 (많을수록 매끈)
+	FVector Prev;
+	bool bHavePrev = false;
+
+	for (int32 i = 0; i <= Steps; ++i)
 	{
-		const int32 Steps = 20;               // 조각 수 (많을수록 매끈)
-		FVector Prev;
-		bool bHavePrev = false;
+		const float T = (float)i / Steps;
+		const FVector P = FMath::Lerp(A, B, T); // XY 경로상의 한 점
 
-		for (int32 i = 0; i <= Steps; ++i)
-		{
-			const float T = (float)i / Steps;
-			const FVector P = FMath::Lerp(A, B, T);      // XY 경로상의 한 점
+		// 그 지점에서 아래로 쏴서 바닥 높이 찾기
+		FHitResult GHit;
+		const FVector From(P.X, P.Y, P.Z + 500.f);
+		const FVector To(P.X, P.Y, P.Z - 1000.f);
+		FVector Ground = P;
+		if (GetWorld()->LineTraceSingleByChannel(GHit, From, To, ECC_Visibility))
+			Ground = GHit.Location;
+		Ground.Z += 15.f; // 바닥에서 살짝 띄움
 
-			// 그 지점에서 아래로 쏴서 바닥 높이 찾기
-			FHitResult GHit;
-			const FVector From(P.X, P.Y, P.Z + 500.f);
-			const FVector To(P.X, P.Y, P.Z - 1000.f);
-			FVector Ground = P;
-			if (GetWorld()->LineTraceSingleByChannel(GHit, From, To, ECC_Visibility))
-				Ground = GHit.Location;
-			Ground.Z += 15.f;                            // 바닥에서 살짝 띄움
-
-			if (bHavePrev)
-				DrawDebugLine(GetWorld(), Prev, Ground, Color, false, -1.f, 0, 3.f);
-			Prev = Ground;
-			bHavePrev = true;
-		}
+		if (bHavePrev)
+			DrawDebugLine(GetWorld(), Prev, Ground, Color, false, -1.f, 0, 3.f);
+		Prev = Ground;
+		bHavePrev = true;
 	}
+}
 
 
 void AFabledMercenariesPlayerController::CmdDefend()
 {
 	if (AFMSimManager* Mgr = Cast<AFMSimManager>(
-	UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass())))
+		UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass())))
 		Mgr->IssueDefendSelected();
 }
 

@@ -14,9 +14,9 @@ namespace
 	{
 		switch (Tab)
 		{
-		case 1:  return TEXT("일반");
-		case 2:  return TEXT("시스템");
-		case 3:  return TEXT("전투");
+		case 1: return TEXT("일반");
+		case 2: return TEXT("시스템");
+		case 3: return TEXT("전투");
 		default: return TEXT("전체");
 		}
 	}
@@ -30,9 +30,13 @@ namespace
 class FFMChatKeyProcessor : public IInputProcessor
 {
 public:
-	explicit FFMChatKeyProcessor(UFMChatWidget* InOwner) : Owner(InOwner) {}
+	explicit FFMChatKeyProcessor(UFMChatWidget* InOwner) : Owner(InOwner)
+	{
+	}
 
-	virtual void Tick(const float /*DeltaTime*/, FSlateApplication& /*App*/, TSharedRef<ICursor> /*Cursor*/) override {}
+	virtual void Tick(const float /*DeltaTime*/, FSlateApplication& /*App*/, TSharedRef<ICursor> /*Cursor*/) override
+	{
+	}
 
 	virtual bool HandleKeyDownEvent(FSlateApplication& /*App*/, const FKeyEvent& Ev) override
 	{
@@ -59,17 +63,20 @@ void UFMChatWidget::NativeConstruct()
 	if (InputBox)
 	{
 		InputBox->OnTextCommitted.AddDynamic(this, &UFMChatWidget::HandleTextCommitted);
-		InputBox->SetVisibility(ESlateVisibility::Collapsed);   // Enter로 열기 전까지 접어 둔다
+		InputBox->SetVisibility(ESlateVisibility::Collapsed); // Enter로 열기 전까지 접어 둔다
 	}
+	
+	// 평소엔 기록 영역이 마우스를 받지 않는다 — 뒤의 월드 클릭·휠 줌·우클릭 회전이 그대로 통과한다
+	if (MessageScroll) MessageScroll->SetVisibility(ESlateVisibility::HitTestInvisible);
 
 	if (UFMChatSubsystem* C = Chat())
 	{
 		C->OnMessageAdded.AddDynamic(this, &UFMChatWidget::HandleMessageAdded);
 		C->OnCleared.AddDynamic(this, &UFMChatWidget::HandleCleared);
-		C->SetTyping(false);   // 레벨을 넘어오며 창이 다시 만들어졌을 수 있다
+		C->SetTyping(false); // 레벨을 넘어오며 창이 다시 만들어졌을 수 있다
 	}
 
-	SetTab(ActiveTab);   // 라벨 갱신 + 지난 기록 복원 (레벨 이동 후에도 로그가 이어진다)
+	SetTab(ActiveTab); // 라벨 갱신 + 지난 기록 복원 (레벨 이동 후에도 로그가 이어진다)
 
 	// Enter를 잡아 둔다. 창이 살아 있는 동안만 — 레벨을 넘어가며 창이 다시 만들어지면 여기서 다시 단다
 	if (!KeyProcessor.IsValid() && !IsDesignTime() && FSlateApplication::IsInitialized())
@@ -94,7 +101,7 @@ void UFMChatWidget::NativeDestruct()
 	{
 		C->OnMessageAdded.RemoveDynamic(this, &UFMChatWidget::HandleMessageAdded);
 		C->OnCleared.RemoveDynamic(this, &UFMChatWidget::HandleCleared);
-		C->SetTyping(false);   // 입력 중에 레벨이 바뀌면 조작이 막힌 채로 남는다
+		C->SetTyping(false); // 입력 중에 레벨이 바뀌면 조작이 막힌 채로 남는다
 	}
 
 	if (InputBox)
@@ -108,7 +115,7 @@ void UFMChatWidget::NativeDestruct()
 void UFMChatWidget::ToggleTyping()
 {
 	if (bTyping) EndTyping(true);
-	else         BeginTyping();
+	else BeginTyping();
 }
 
 void UFMChatWidget::BeginTyping()
@@ -119,6 +126,7 @@ void UFMChatWidget::BeginTyping()
 	if (UFMChatSubsystem* C = Chat()) C->SetTyping(true);
 
 	InputBox->SetVisibility(ESlateVisibility::Visible);
+	if (MessageScroll) MessageScroll->SetVisibility(ESlateVisibility::Visible);   // 입력 중엔 휠로 기록을 올려 볼 수 있게
 	InputBox->SetText(FText::GetEmpty());
 
 	// 접혀 있던 칸은 크기가 없어서 슬레이트가 '포커스를 줄 길'을 못 찾는다.
@@ -170,14 +178,14 @@ bool UFMChatWidget::TickFocusWatch()
 	if (FocusRetriesLeft <= 0 || !bTyping || !InputBox)
 	{
 		FocusRetriesLeft = 0;
-		FocusWatchHandle.Reset();   // 안에서 RemoveTicker를 부르면 자기를 기다리다 멈춘다
+		FocusWatchHandle.Reset(); // 안에서 RemoveTicker를 부르면 자기를 기다리다 멈춘다
 		return false;
 	}
 
 	TGuardValue<bool> Reentry(bInFocusWatch, true);
 
 	if (!IsInputBoxFocused())
-		InputBox->SetKeyboardFocus();   // 아직 못 붙었거나 뷰포트에 빼앗겼다 — 되찾는다
+		InputBox->SetKeyboardFocus(); // 아직 못 붙었거나 뷰포트에 빼앗겼다 — 되찾는다
 
 	if (--FocusRetriesLeft > 0) return true;
 
@@ -207,7 +215,7 @@ bool UFMChatWidget::ShouldTakeKey() const
 	if (!FSlateApplication::IsInitialized()) return false;
 
 	const TSharedPtr<SWidget> Focused = FSlateApplication::Get().GetUserFocusedWidget(0);
-	const TSharedPtr<SWidget> Mine    = InputBox ? InputBox->GetCachedWidget() : nullptr;
+	const TSharedPtr<SWidget> Mine = InputBox ? InputBox->GetCachedWidget() : nullptr;
 
 	// 글자를 받는 위젯을 봤더라도 바로 물러서지 않는다 — 우리 입력창의 '속'도
 	// SEditableText라서, 끝까지 올라가 그게 우리 것인지 확인하고 판단한다
@@ -215,21 +223,21 @@ bool UFMChatWidget::ShouldTakeKey() const
 
 	for (TSharedPtr<SWidget> It = Focused; It.IsValid(); It = It->GetParentWidget())
 	{
-		if (Mine.IsValid() && It == Mine) return true;   // 우리 입력창 — 부르는 쪽이 따로 판단한다
+		if (Mine.IsValid() && It == Mine) return true; // 우리 입력창 — 부르는 쪽이 따로 판단한다
 
 		const FString Type = It->GetTypeAsString();
 		if (Type.Contains(TEXT("EditableText")) || Type.Contains(TEXT("SearchBox")))
 			bTextField = true;
 	}
 
-	return !bTextField;   // 남의 칸에 글을 쓰는 중이면 비켜준다
+	return !bTextField; // 남의 칸에 글을 쓰는 중이면 비켜준다
 }
 
 bool UFMChatWidget::HandleGlobalKeyDown(const FKeyEvent& Ev)
 {
-	const FKey  Key    = Ev.GetKey();
-	const bool  bEnter = (Key == EKeys::Enter);
-	const bool  bEsc   = (Key == EKeys::Escape);
+	const FKey Key = Ev.GetKey();
+	const bool bEnter = (Key == EKeys::Enter);
+	const bool bEsc = (Key == EKeys::Escape);
 
 	if ((!bEnter && !bEsc) || !InputBox || IsDesignTime()) return false;
 	if (!ShouldTakeKey()) return false;
@@ -241,7 +249,11 @@ bool UFMChatWidget::HandleGlobalKeyDown(const FKeyEvent& Ev)
 	{
 		// Esc는 포커스가 어디 있든 여기서 접는다. 텍스트 상자의 Revert Text On Escape 설정에
 		// 맡기면 그 체크박스 하나로 취소가 되거나 안 되거나 하므로 손에 쥐고 있는다
-		if (bEsc) { EndTyping(false); return true; }
+		if (bEsc)
+		{
+			EndTyping(false);
+			return true;
+		}
 
 		// Enter: 상자가 포커스를 쥐고 있으면 그대로 넘긴다 — 상자가 '보내기'로 처리한다
 		if (IsInputBoxFocused()) return false;
@@ -251,7 +263,7 @@ bool UFMChatWidget::HandleGlobalKeyDown(const FKeyEvent& Ev)
 		return true;
 	}
 
-	if (bEsc) return false;   // 평소의 Esc는 다른 기능(메뉴 등) 몫이다
+	if (bEsc) return false; // 평소의 Esc는 다른 기능(메뉴 등) 몫이다
 
 	BeginTyping();
 	return true;
@@ -270,7 +282,9 @@ void UFMChatWidget::EndTyping(bool bSubmit)
 		InputBox->SetText(FText::GetEmpty());
 		InputBox->SetVisibility(ESlateVisibility::Collapsed);
 	}
-
+	
+	if (MessageScroll) MessageScroll->SetVisibility(ESlateVisibility::HitTestInvisible);
+	
 	if (UFMChatSubsystem* C = Chat())
 	{
 		C->SetTyping(false);
@@ -295,8 +309,16 @@ void UFMChatWidget::EndTyping(bool bSubmit)
 
 void UFMChatWidget::HandleTextCommitted(const FText& /*Text*/, ETextCommit::Type Method)
 {
-	if (Method == ETextCommit::OnEnter)   { EndTyping(true);  return; }   // 보내기
-	if (Method == ETextCommit::OnCleared) { EndTyping(false); return; }   // ESC — 버리기
+	if (Method == ETextCommit::OnEnter)
+	{
+		EndTyping(true);
+		return;
+	} // 보내기
+	if (Method == ETextCommit::OnCleared)
+	{
+		EndTyping(false);
+		return;
+	} // ESC — 버리기
 
 	// 여기 남은 건 '포커스를 잃었다'는 통보뿐이다.
 	// 여는 중(감시가 돌고 있는 동안)이면 뷰포트와의 줄다리기 때문에 날아온 것이므로
@@ -320,10 +342,10 @@ bool UFMChatWidget::PassesFilter(const FFMChatMessage& Msg) const
 {
 	switch (ActiveTab)
 	{
-	case 1:  return Msg.Channel == EFMChatChannel::Say;
-	case 2:  return Msg.Channel == EFMChatChannel::System;
-	case 3:  return Msg.Channel == EFMChatChannel::Combat;
-	default: return true;   // 전체
+	case 1: return Msg.Channel == EFMChatChannel::Say;
+	case 2: return Msg.Channel == EFMChatChannel::System;
+	case 3: return Msg.Channel == EFMChatChannel::Combat;
+	default: return true; // 전체
 	}
 }
 
@@ -333,7 +355,7 @@ FLinearColor UFMChatWidget::ColorFor(EFMChatChannel Channel) const
 	{
 	case EFMChatChannel::System: return SystemColor;
 	case EFMChatChannel::Combat: return CombatColor;
-	default:                     return SayColor;
+	default: return SayColor;
 	}
 }
 

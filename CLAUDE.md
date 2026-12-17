@@ -1,6 +1,6 @@
 # Fabled Mercenaries — Claude 작업 가이드
 
-UE 5.8 C++ 프로젝트. 1인 개발(프로그래머), 병목은 아트.
+UE 5.9 C++ 프로젝트(2026-12-17에 5.8에서 올림). 1인 개발(프로그래머), 병목은 아트.
 
 ## 세션 시작 시 반드시
 
@@ -15,7 +15,8 @@ UE 5.8 C++ 프로젝트. 1인 개발(프로그래머), 병목은 아트.
   - PC A: `D:\MMO\Client` — 옆에 `MMO/Server`, `MMO/SimTesst` 사본이 **있다**
   - PC B: `C:\Dev\FabledMercenaries` — Server/SimTesst 사본이 **없다**
   - 둘 다 같은 저장소다. 한글 경로는 UE 빌드를 깨므로 피한다.
-- 엔진: `C:\Program Files\Epic Games\UE_5.8`
+- 엔진(5.9): PC A는 `C:\Users\CODE16\Epic Games\UE_5.9` (Program Files가 아니다). PC B는 설치 위치 미확인 —
+  모르면 `HKCU\Software\Epic Games\Unreal Engine\Builds` 또는 Epic 런처에서 확인.
 - Sim 코어 정본: `Source/FabledMercenaries/Sim/` (엔진 비의존 순수 C++ — `UWorld`/`AActor` 넣지 말 것)
 - 서버 사본(`MMO/Server/GameServer/Sim/`)·SimTesst는 **체크아웃에 없을 수 있다** — 없으면 §STATUS 2의 동기화 표만 갱신하고 넘어간다.
 - 설계 문서: `docs/` (`combat_class_design.md`, `prototype_phase_p0_design.md`, `server_technical_design_v2.md`, `art_pipeline.md`)
@@ -97,8 +98,10 @@ UE 빌드에서는 빈 파일이어야 한다. 자세한 건 STATUS §5 "Sim (�
 VS "빌드" 금지(MSB4018). UBT 직접 — **`-Project`는 현재 작업 폴더의 `.uproject`로** (루트가 PC마다 다르다):
 
 ```powershell
-& "C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\Build.bat" FabledMercenariesEditor Win64 Development -Project="$PWD\FabledMercenaries.uproject" -WaitMutex
+& "<엔진>\Engine\Build\BatchFiles\Build.bat" --% FabledMercenariesEditor Win64 Development -Project="<체크아웃>\FabledMercenaries.uproject" -WaitMutex
+# PC A 예: & "C:\Users\CODE16\Epic Games\UE_5.9\Engine\Build\BatchFiles\Build.bat" --% FabledMercenariesEditor Win64 Development -Project="D:\MMO\Client\FabledMercenaries.uproject" -WaitMutex
 ```
+사용자 터미널은 홈 폴더에서 시작하므로 `$PWD`를 쓰지 말고 절대경로를 박을 것.
 
 - **에디터가 켜져 있으면 풀 빌드가 막힌다**("Unable to build while Live Coding is active"). 헤더(UFUNCTION/UPROPERTY/멤버/시그니처) 변경 → 에디터 닫고 풀 빌드. .cpp만이면 Live Coding(Ctrl+Alt+F11).
 - 빌드 반영 확인: `Binaries/Win64/UnrealEditor-FabledMercenaries.dll` 수정 시각 vs 소스 수정 시각.

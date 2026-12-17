@@ -6,8 +6,11 @@
 #include "FMItemTypes.h"
 #include "FMSimManager.generated.h"
 
-enum class ESimEvt : uint8 {AttackFired, Damaged, Defended, Death, SkillCast, CmdComplete,
-                            ContactCounter, Evade, Stunned, Knockback};
+enum class ESimEvt : uint8
+{
+	AttackFired, Damaged, Defended, Death, SkillCast, CmdComplete,
+	ContactCounter, Evade, Stunned, Knockback
+};
 
 struct FSimEvent
 {
@@ -20,7 +23,7 @@ struct FSimEvent
 	// SkillCast 중 지점 지정 스킬일 때만 채워진다 — 마법이 터진 자리와 반경(폭발 연출용).
 	// 이벤트를 흘릴 때 담아 둔다: 소진 시점에는 명령이 이미 끝나 current가 비어 있을 수 있다.
 	FVector Pos = FVector::ZeroVector;
-	float   Radius = 0.f;
+	float Radius = 0.f;
 
 	/** Damaged: 실제로 깎인 피해량 (방어·크리 배율 적용 후) */
 	float Damage = 0.f;
@@ -37,35 +40,47 @@ struct FSimEvent
  * Text는 그대로 띄울 문자열("128", "패링!"), bCrit이면 크게 띄운다.
  */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FFMUnitHitDisplay,
-	FVector, WorldPos, const FString&, Text, bool, bCrit, bool, bAlly);
+                                              FVector, WorldPos, const FString&, Text, bool, bCrit, bool, bAlly);
 
 USTRUCT(BlueprintType)
 struct FSkillInfo
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadOnly) FString Name;
-	UPROPERTY(BlueprintReadOnly) int32   SkillType = 0;   // Sim SkillType 값 (시전 시 skillId)
-	UPROPERTY(BlueprintReadOnly) int32   MpCost = 0;
-	UPROPERTY(BlueprintReadOnly) float   Cooldown = 0.f;
-	UPROPERTY(BlueprintReadOnly) float   CdRemaining = 0.f;
-	UPROPERTY(BlueprintReadOnly) int32 TargetMode   = 0;
-	UPROPERTY(BlueprintReadOnly) int32 TargetFilter = 0;
+	UPROPERTY(BlueprintReadOnly)
+	FString Name;
+	UPROPERTY(BlueprintReadOnly)
+	int32 SkillType = 0; // Sim SkillType 값 (시전 시 skillId)
+	UPROPERTY(BlueprintReadOnly)
+	int32 MpCost = 0;
+	UPROPERTY(BlueprintReadOnly)
+	float Cooldown = 0.f;
+	UPROPERTY(BlueprintReadOnly)
+	float CdRemaining = 0.f;
+	UPROPERTY(BlueprintReadOnly)
+	int32 TargetMode = 0;
+	UPROPERTY(BlueprintReadOnly)
+	int32 TargetFilter = 0;
 
 	/** 지점 지정 스킬의 피해 반경 (0 = 범위 피해 없음). 조준 미리보기 원의 크기 */
-	UPROPERTY(BlueprintReadOnly) float Radius = 0.f;
+	UPROPERTY(BlueprintReadOnly)
+	float Radius = 0.f;
 
 	/**
 	 * 지금 시전 가능한가 (MP 충분 + 쿨다운 끝). false면 UI에서 버튼 비활성.
 	 * 기본값 false — FindSkillInfo가 "못 찾음"으로 빈 값을 돌려줄 때(선택 해제 등)
 	 * 버튼이 잘못 활성화되는 걸 막는다. GetSelectedUnitSkills는 항상 명시적으로 채움.
 	 */
-	UPROPERTY(BlueprintReadOnly) bool  bCanCast = false;
+	UPROPERTY(BlueprintReadOnly)
+	bool bCanCast = false;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FFMMenuCancel);
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FFMCombatEnded, bool, bVictory);
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FFMCombatStateChanged, bool, bNowInCombat);
+
 UCLASS()
 class FABLEDMERCENARIES_API AFMSimManager : public AActor
 {
@@ -76,8 +91,10 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	void IssueMoveCommand(uint64 UnitId, const FVector& WorldPos);
 
-	void HandleClick(const FVector& WorldPos);
-	uint64 FindUnitNear(const FVector& WorldPos, float Radius) const;
+	/** 전투 중 클릭 선택 — 커서 광선에 닿은 유닛을 고른다(못 찾으면 선택 유지) */
+	void HandleClick(const FVector& RayOrigin, const FVector& RayDir);
+	/** 커서 광선에 가장 가까운 살아 있는 유닛(진영 무관). 없으면 0 */
+	uint64 FindUnitOnRay(const FVector& RayOrigin, const FVector& RayDir, float Radius) const;
 
 	/** 선택된 유닛의 월드 위치. 있으면 true + OutPos 채움 */
 	UFUNCTION(BlueprintPure, Category = "Sim")
@@ -85,17 +102,21 @@ public:
 
 	/** 특정 id 유닛의 월드 위치 (살아있을 때만) */
 	bool GetUnitWorldPos(uint64 Id, FVector& OutPos) const;
-	
+
 	/** 이번 턴이 막 찬 아군을 꺼낸다. 큐는 비워진다.*/
 	void ConsumeTurnReadyEvents(TArray<uint64>& Out);
-	
+
 	void ClearSelection();
-	
+
 	/** 여러 경유지로 이동 (예약 경로). 마지막 도착지에서 ArriveFacing 방향을 봄 */
 	void MoveSelectedAlong(const TArray<FVector>& Waypoints, const FVector& ArriveFacing, bool bHasFacing);
-	
-	/** 클릭 지점 근처의 '적(Hostile)' 유닛 id. 없으면 0 */
-	uint64 FindEnemyNear(const FVector& WorldPos, float Radius) const;
+
+	/**
+	 * 커서 광선에 가장 가까운 적(살아 있는 Hostile). 없으면 0.
+	 * 유닛 액터는 충돌이 없어서 커서 트레이스가 몸을 지나 뒤의 땅에 맞는다 — 땅 좌표로 찾으면
+	 * 몸통·머리를 가리킬수록 빗나간다. 그래서 광선과 '발→머리 선분' 사이 거리로 고른다.
+	 */
+	uint64 FindEnemyOnRay(const FVector& RayOrigin, const FVector& RayDir, float Radius) const;
 
 	/** 선택 유닛 → 대상에게 공격 명령 */
 	void AttackTarget(uint64 TargetId);
@@ -109,32 +130,35 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Command")
 	bool UseConsumable(int32 ItemId);
-	
+
 	UFUNCTION(BlueprintCallable, Category = "Command")
 	bool EquipItem(int32 ItemId);
-	
+
 	/** 메타 인벤토리 목록 (UI용) */
 	UFUNCTION(BlueprintCallable, Category = "Command")
 	TArray<FFMItemInfo> GetInventory() const;
-	
+
 	void MoveSelectedTo(const FVector& WorldPos);
-	
+
 	UFUNCTION(BlueprintPure, Category = "Sim")
 	bool HasSelectedUnit() const { return SelectedUnitId != 0 && !bMenuOpen && !bTargeting; }
+
+	/** 메뉴·조준 중에도 유지되는 선택 id (0=없음). 카메라 추적이 '새 선택'을 알아보는 데 쓴다 */
+	uint64 GetSelectedUnitId() const { return SelectedUnitId; }
 
 	/** 링 표시 숨김/복구 — 스킬·아이템 목록이 열릴 때 숨기고 닫힐 때 되돌린다 */
 	UFUNCTION(BlueprintCallable, Category = "Sim")
 	void SetRingHidden(bool bInHidden) { bMenuOpen = bInHidden; }
 
 	/** 대상 클릭 대기 상태 (c++ 전용)*/
-	void SetTargeting(bool bIn) {bTargeting = bIn;};
-	
+	void SetTargeting(bool bIn) { bTargeting = bIn; };
+
 	/** 선택 유닛 방어 태세 */
 	void IssueDefendSelected();
-	
+
 	/** 선택 유닛 유닛 정지 */
 	void IssueStopSelected();
-	
+
 	/** 선택 유닛 정신 집중 */
 	void IssueFocusSelected();
 
@@ -148,15 +172,15 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "World")
 	float GetGroundZAt(float X, float Y) const { return GroundZAt(X, Y); }
-	
+
 	/** 선택 유닛의 액티브(시전 가능) 스킬 목록 */
 	UFUNCTION(BlueprintCallable, Category = "Command")
 	TArray<FSkillInfo> GetSelectedUnitSkills() const;
-	
+
 	/** 무기 아이템 -> 손에 들 외형 **/
 	UPROPERTY(EditAnywhere, Category="Unit")
 	TObjectPtr<class UDataTable> WeaponVisualTable;
-	
+
 	/**
 	 * 선택 유닛의 특정 스킬 정보. 없으면 SkillType=0인 빈 값.
 	 * CdRemaining/bCanCast는 호출 시점 기준 실시간 값 → WBP_SkillRow가 Tick에서 불러
@@ -165,8 +189,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Command")
 	FSkillInfo FindSkillInfo(int32 SkillType) const;
 
-	/** 진영 필터를 적용한 유닛 탐색 (0=Any 1=Ally 2=Enemy) */
-	uint64 FindUnitNearFiltered(const FVector& WorldPos, float Radius, int32 Filter) const;
+	/** 커서 광선에 가장 가까운, 진영 필터를 통과한 유닛 (0=Any 1=Ally 2=Enemy, 기준=시전자 진영). 없으면 0 */
+	uint64 FindUnitOnRayFiltered(const FVector& RayOrigin, const FVector& RayDir, float Radius, int32 Filter) const;
 
 	/** 지면 좌표를 대상으로 스킬 시전 (Point 모드) */
 	void CastSkillAtPoint(int32 SkillType, const FVector& WorldPos);
@@ -180,7 +204,7 @@ public:
 
 	/** 목록 창 닫기 요청 — 선택은 유지된다 */
 	void CancelMenu() { if (bMenuOpen) OnMenuCancel.Broadcast(); }
-	
+
 	TArray<FSimEvent> PendingEvents;
 	void BindSimCallbacks();
 	void DrainSimEvents();
@@ -319,9 +343,16 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+
 private:
 	/** (X,Y) 지점의 실제 지형 높이를 트레이스로 구함 */
 	float GroundZAt(float X, float Y) const;
+
+	/**
+	* 커서 광선과 유닛 몸(발→머리 선분) 사이 최단 거리.
+	* 유닛 액터는 충돌이 없어 커서 트레이스가 몸을 지나 뒤의 땅에 맞는다 — 그래서 땅 좌표 대신 이걸로 고른다
+	*/
+	float RayToBodyDist(const Unit& U, const FVector& RayOrigin, const FVector& RayDir) const;
 
 	/** 이번 틱에 아바타가 너무 높은 턱으로 들어갔으면 되돌린다 (축별로 다시 시도해 턱을 따라 미끄러지게) */
 	void BlockAvatarAtLedges(float PrevX, float PrevY);
@@ -334,15 +365,15 @@ private:
 
 	// 뛰어오른 순간에 고정되는 공중 궤적 (JumpAvatar가 채우고 DriveAvatarInAir가 쓴다).
 	// 착지할 때까지 그대로 유지된다 — 중간에 줄이면 공중에서 멈춘 뒤 수직으로 떨어진다.
-	FVector2D AvatarJumpVel = FVector2D::ZeroVector;   // cm/s, 0 = 제자리 점프
-	Vec3      AvatarJumpFacing{ 1.f, 0.f, 0.f };       // 체공 중 고정할 방향
+	FVector2D AvatarJumpVel = FVector2D::ZeroVector; // cm/s, 0 = 제자리 점프
+	Vec3 AvatarJumpFacing{1.f, 0.f, 0.f}; // 체공 중 고정할 방향
 	CombatSim Sim;
 	/**
 	 * 전투 밖 데이터(인벤토리 등)는 UFMGameInstance가 소유한다 — 레벨을 넘어가도 살아남게.
 	 * GameInstance 클래스가 지정돼 있지 않으면 null을 돌려주므로 호출부에서 반드시 검사할 것.
 	 */
 	struct MetaPlayer* MetaPtr() const;
-	uint64 SelectedUnitId = 0;			// 0 = 선택된 유닛 없음
+	uint64 SelectedUnitId = 0; // 0 = 선택된 유닛 없음
 
 public:
 	/**
@@ -448,13 +479,13 @@ private:
 
 	void DrawNavGridDebug() const;
 
-	bool bMenuOpen = false;	// 링 표시 숨김 여부 (UMG에서 설정)
-	
-	bool bTargeting = false;	// 대상, 목적지 클릭 대기 중 (컨트롤러가 설정)
-	
-	TMap<uint64, TObjectPtr<class AFMUnit>> UnitActors;   // Sim id → 화면 액터
+	bool bMenuOpen = false; // 링 표시 숨김 여부 (UMG에서 설정)
 
-	bool   bInCombat = false;        // 전투 중인가 (false = 탐험)
+	bool bTargeting = false; // 대상, 목적지 클릭 대기 중 (컨트롤러가 설정)
+
+	TMap<uint64, TObjectPtr<class AFMUnit>> UnitActors; // Sim id → 화면 액터
+
+	bool bInCombat = false; // 전투 중인가 (false = 탐험)
 
 	/** bInCombat을 바꾸는 유일한 통로 — 값이 실제로 바뀔 때만 OnCombatStateChanged를 쏜다 */
 	void SetCombatActive(bool bActive);
@@ -483,13 +514,13 @@ private:
 
 	/** 시스템 줄기에 한 줄 */
 	void LogSystem(const FString& Text) const;
-	uint64 NextUnitId = 100;         // 유닛 id 발급기 (아바타는 1번대를 쓴다)
-	TArray<uint64> CombatUnitIds;    // 이번 인카운터로 스폰된 유닛 — 종료 시 이 목록만 지운다
-	TMap<uint64, uint32> UnitToMercId;   // 로스터에서 스폰된 유닛 id → 용병 id (전투 결과를 되돌려 적는 용도)
-	
+	uint64 NextUnitId = 100; // 유닛 id 발급기 (아바타는 1번대를 쓴다)
+	TArray<uint64> CombatUnitIds; // 이번 인카운터로 스폰된 유닛 — 종료 시 이 목록만 지운다
+	TMap<uint64, uint32> UnitToMercId; // 로스터에서 스폰된 유닛 id → 용병 id (전투 결과를 되돌려 적는 용도)
+
 	/** 지난 프레임에 턴이 차있던 아군*/
 	TSet<uint64> TurnReadyLast;
-	
+
 	/** 이번에 막 턴이 돌아온 아군*/
 	TArray<uint64> TurnReadyQueue;
 
@@ -516,17 +547,17 @@ private:
 
 	// ── 인카운터 연출 ──
 	UFUNCTION()
-	void OnEncounterFadedOut();          // 화면이 완전히 어두워진 순간 — 여기서 전투를 배치한다
+	void OnEncounterFadedOut(); // 화면이 완전히 어두워진 순간 — 여기서 전투를 배치한다
 
-	bool              bEncounterTransition = false;
-	float             IntroEndTime = 0.f;   // 등장 연출이 끝나는 월드 시간
-	FFMEncounterDef   PendingDef;
-	FVector           PendingCenter = FVector::ZeroVector;
-	FVector           PendingDir    = FVector::ForwardVector;
+	bool bEncounterTransition = false;
+	float IntroEndTime = 0.f; // 등장 연출이 끝나는 월드 시간
+	FFMEncounterDef PendingDef;
+	FVector PendingCenter = FVector::ZeroVector;
+	FVector PendingDir = FVector::ForwardVector;
 	TWeakObjectPtr<AActor> PendingSymbol;
-	FTimerHandle      IntroTimer;
+	FTimerHandle IntroTimer;
 
-	uint64 AvatarUnitId = 0;         // 탐험 아바타 — CombatUnitIds에 넣지 않아 전투 종료에도 살아남는다
+	uint64 AvatarUnitId = 0; // 탐험 아바타 — CombatUnitIds에 넣지 않아 전투 종료에도 살아남는다
 
 	static constexpr uint64 ENEMY_COMMANDER_ID = 2;
 
@@ -537,6 +568,5 @@ private:
 	 */
 	static constexpr uint64 AVATAR_COMMANDER_ID = 3;
 
-	const struct  FFMWeaponVisual* FindWeaponVisual(uint32 ItemId) const;
-	
+	const struct FFMWeaponVisual* FindWeaponVisual(uint32 ItemId) const;
 };

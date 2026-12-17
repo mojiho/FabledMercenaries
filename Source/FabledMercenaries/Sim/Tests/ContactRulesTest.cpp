@@ -679,10 +679,10 @@ static void T11_MovingHitKnockback()
 	Check(mvTicks == 0,                 "노리던 대상에게는 밀려나지 않는다 (안전장치 ②)");
 	Check(mvExec,                        "그 명령도 끊기지 않는다");
 
-	// (다) 🔴 **지나쳐 가다 옆에서 맞는 경우** — 밀 방향은 '달려오던 방향의 반대'다.
-	//      때린 놈의 위치에서 뽑으면 안 된다: 선딜 0.4초 동안 300cm/s로 달려온 유닛은 타격 순간
-	//      이미 때린 놈을 지나쳐 있어서, (내 위치 - 때린 놈 위치)가 **앞쪽**을 가리킨다
-	//      → 밀기가 통과를 더 밀어 준다(2026-12-07 플레이에서 잡힌 버그).
+	// (다) 🔴 **지나쳐 가다 옆에서 노린 경우 = 헛친다**(2026-12-15 규칙). 근접 공격자는 선딜이 시작되면
+	//      겨눈 방향(swingDir)으로 굳고, 휘두르는 순간 대상이 그 호(SWING_ARC_COS) 밖이면 맞지 않는다 —
+	//      선딜 중에 지나친 건 피한 것이다. (예전엔 대상을 따라 돌며 맞혀서, 타격 순간 이미 지나친
+	//      유닛이 앞으로 밀리는 버그가 났다 — 2026-12-07 플레이에서 잡힌 것)
 	{
 		CombatSim sim;
 		sim.AddCommander(1); sim.AddCommander(2);
@@ -698,6 +698,10 @@ static void T11_MovingHitKnockback()
 
 		ForceMove(sim, 10, Vec3{ 600.f, 0.f, 0.f });   // 옆을 지나쳐 계속 달린다
 		ForceAttack(sim, 20, 10);
+
+		// 헛친 게 '안 휘둘러서'가 아니라 '휘둘렀는데 빗나가서'인지 본다
+		int swings = 0;
+		sim.OnAttackFired = [&](uint64_t id) { if (id == 20) ++swings; };
 
 		const float hp0 = v->hp;
 		bool  bHit = false;
@@ -715,13 +719,13 @@ static void T11_MovingHitKnockback()
 				break;
 			}
 		}
-		printf("    옆에서 맞음: 피격 x=%.1f (때린 놈 x=150,y=90) → 밀린 dx=%.1f dy=%.1f / %d틱\n",
-			xAtHit, dx, dy, ticks);
+		printf("    옆을 지나침: 휘두름 %d회 / 맞음=%d (피격 x=%.1f, 때린 놈 x=150,y=90) / 밀린 dx=%.1f dy=%.1f / %d틱 / 끝 x=%.1f\n",
+			swings, (int)bHit, xAtHit, dx, dy, ticks, v->pos.x);
 
-		Check(bHit,                "지나가는 중에 사거리 안에서 맞았다");
-		Check(xAtHit > 150.f,      "타격 순간 이미 때린 놈을 지나쳐 있다 (이 상황을 재현했다)");
-		Check(dx < -150.f,         "달려오던 방향의 반대로 밀렸다 (앞으로 더 통과하지 않는다)");
-		Check(fabsf(dy) < 20.f,    "옆으로 튀지 않는다 — 진행 방향의 역방향 그대로");
+		Check(swings >= 1,         "적은 휘둘렀다 (사거리 안에서 선딜을 시작했다)");
+		Check(!bHit,               "선딜 중에 옆을 지나쳐 가면 헛친다 (판정 호 밖)");
+		Check(ticks == 0,          "맞지 않았으니 밀리지도 않는다");
+		Check(v->pos.x > 500.f,    "멈추지 않고 갈 길을 간다");
 	}
 
 	// (라) 🔴 **도망치다 등 뒤를 맞은 경우** — '진행 반대'가 곧 때린 놈 쪽이다.
@@ -838,6 +842,59 @@ static void T12_NoAutoAttackForRanged()
 	}
 }
 
+// T13 — 이동 중 피격은 '확실히 저지'된다: 맞거나 막았으면 적을 지나쳐 나가지 못한다.
+//   막아도(방어 성공) 멈추고, 다른 적을 치러 가는 길(Attack 명령)이어도 멈춘다.
+//   고치기 전엔 12건 중 8건이 뚫렸다(방어 성공·Attack 명령 제외·넉백 방향 뒤집힘).
+//   12-15부터 옆 40/70은 선딜 중 지나쳐 헛친다 → '맞았는데 뚫림'만 센다(헛친 건 제외).
+static void T13_MovingHitAlwaysStops()
+{
+	printf("T13 이동 중 피격 → 확실한 저지\n");
+
+	int nHit = 0, nStopped = 0, nDefStop = 0, nDefCase = 0;
+	for (int cmd = 0; cmd < 2; ++cmd)          // 0 = Move, 1 = Attack(블로커 뒤의 목표)
+	for (int sk = 0; sk < 2; ++sk)             // 이동 유닛 방어 스킬 유/무
+	for (float off : { 0.f, 40.f, 70.f })      // 옆 거리
+	{
+		CombatSim sim;
+		sim.AddCommander(1); sim.AddCommander(2);
+		sim.AddUnit(10, 1, Faction::Player,  Class::Warrior, Vec3{ -400.f, off, 0.f });
+		sim.AddUnit(20, 2, Faction::Hostile, Class::Tanker,  Vec3{    0.f, 0.f, 0.f }, std::make_unique<GuardBrain>());
+		sim.AddUnit(30, 2, Faction::Hostile, Class::Mage,    Vec3{  600.f, off, 0.f });
+		Unit* m = sim.GetUnit(10);
+		Unit* b = sim.GetUnit(20);
+		sim.GetUnit(30)->brain = nullptr; sim.GetUnit(30)->hp = 9999.f;
+		m->brain = nullptr; m->hp = 9999.f;
+		if (!sk) m->skills.clear();
+		m->facing = Vec3{  1.f, 0.f, 0.f };
+		b->facing = Vec3{ -1.f, 0.f, 0.f };    // 다가오는 쪽을 본다(기습 규칙 배제)
+		b->hp = 9999.f;
+
+		if (cmd == 0) ForceMove(sim, 10, Vec3{ 600.f, off, 0.f });
+		else          ForceAttack(sim, 10, 30);
+
+		bool bTouched = false, bDef = false;
+		const float hp0 = m->hp;
+		sim.OnDefended = [&](uint64_t id, DefenseKind) { if (id == 10) { bTouched = true; bDef = true; } };
+		for (int i = 0; i < 300; ++i)
+		{
+			sim.Tick(DT);
+			if (m->hp < hp0) bTouched = true;
+		}
+		if (!bTouched) continue;                // 타격 전에 스쳐 지나간 건 이 테스트 밖
+		++nHit; if (bDef) ++nDefCase;
+		const bool bStopped = (m->pos.x - b->pos.x) < 100.f;   // 적보다 100cm 넘게 앞으로 못 나갔다
+		if (bStopped) ++nStopped;
+		if (bStopped && bDef) ++nDefStop;
+		if (!bStopped)
+			printf("    뚫림: cmd=%d skill=%d off=%.0f 끝x=%.1f\n", cmd, sk, off, m->pos.x);
+	}
+	printf("    맞은(또는 막은) %d건 중 저지 %d건 / 방어 성공 %d건 중 저지 %d건\n", nHit, nStopped, nDefCase, nDefStop);
+	// 옆 40/70cm는 선딜 중에 지나쳐 헛친다(T11 (다)) — 접촉은 정면(옆 0cm) 4건만 남는다
+	Check(nHit >= 4,               "정면(옆 0cm)은 모두 접촉한다 (시나리오가 성립)");
+	Check(nStopped == nHit,        "맞거나 막았으면 전부 저지됐다 (뚫고 나간 경우 0)");
+	Check(nDefCase == 0 || nDefStop == nDefCase, "방어에 성공해도 발은 묶인다");
+}
+
 int main()
 {
 	T1_ShieldCounter();
@@ -852,6 +909,7 @@ int main()
 	T10_ContactCallbacks();
 	T11_MovingHitKnockback();
 	T12_NoAutoAttackForRanged();
+	T13_MovingHitAlwaysStops();
 	printf("\n%s (실패 %d개)\n", g_fail ? "실패 있음" : "전부 통과", g_fail);
 	return g_fail ? 1 : 0;
 }

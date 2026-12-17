@@ -282,6 +282,10 @@ void GuardBrain::Decide(CombatSim& sim, Unit& self, float dt)
 	//    그때는 사거리 밖이라 자동 반격 대상이 아니다. 플레이어 명령은 여전히 물러나기를 끊는다.
 	if (self.pushRemaining > 0.f) return;
 
+	// 맞고 휘청이는 중(경직)·스턴 중엔 판단하지 않는다 — 명령을 걸어도 수행은 안 되지만,
+	// 걸리는 순간 DrivePushback이 '새 명령'으로 보고 밀림을 끊을 수 있다.
+	if (self.staggerRemaining > 0.f || self.stunRemaining > 0.f) return;
+
 	// 🔴 **원거리는 명령 없이 쏘지 않는다**(2026-12-07 플레이 판단). 자동 반격은 '몸이 닿는
 	//    거리에서 어쩔 수 없이 받아치는 것'이고, 사거리 500~700짜리 유닛에겐 그 전제가 없다.
 	//    넉백으로 서로 떨어져도 여전히 사거리 안에 담고 있어서 전장 전체가 저절로 교전 상태가 됐다.

@@ -1,6 +1,6 @@
 # Fabled Mercenaries — 진행 현황 & 다음 할 일 (STATUS)
 
-> 단일 "지금 어디까지 했고 다음에 뭐 할지" 참조. 최종 갱신: **2026-12-07**.
+> 단일 "지금 어디까지 했고 다음에 뭐 할지" 참조. 최종 갱신: **2026-12-17**.
 > 관련 문서: 전투/클래스 설계 `combat_class_design.md`, P0 프로토타입 설계 `prototype_phase_p0_design.md`, 서버 설계 `server_technical_design_v2.md`, **아트 파이프라인 `art_pipeline.md`**.
 >
 > 제약 메모: 1인 **프로그래머** — 코드/개발 시간 충분, **병목은 아트(특히 3D 모델링)**. 전략은 `art_pipeline.md` 참조(베이스 에셋+Mixamo+툰 셰이더+모듈러로 우회).
@@ -223,12 +223,12 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
 | 파일 | 상태 | Client에만 있는 것 |
 |---|---|---|
 | **`NavGrid.h` / `NavGrid.cpp`** | **서버에 없음** | **신규 파일 전체** — 장애물 격자 |
-| `CombatSim.h` | 다름 (+80줄) | `SetNavGrid`/`Nav()`, `HasLineOfSight`, `FindVantagePoint`, `BuildPath`/`ResolveStep`/`ChaseStep`/`LastWalkableAlong`, `SeparateUnits`, `TryDefend`, `ApplyAreaDamage`, `OnDamaged`/`OnDefended`/**`OnContactCounter`**/**`OnEvade`**/**`OnStunned`**/**`OnKnockback`** 콜백, 상수(`REPATH_INTERVAL`/`PUSH_RATE`/`STUCK_*`/`VANTAGE_*`/`PROJ_HIT_MIN`) · **접촉 교전**(`ResolveContacts`/`TryShieldCounter`/`IsPushingThrough`/`IsBehindTarget`/`ActiveDefense`, 암살자 회피(`IsAssassinOnApproach`/`TryAssassinEvade`/`CancelAndStop`, `EVADE_*`), 밀어내기(`StartPushback`/`DrivePushback`/`PlanKnockback`/`AwayDir`/`TravelDir`, `KNOCKBACK_RANGE_MARGIN`), `AdvanceCommand`/`ReleaseCommand`, `PUSH_THROUGH_MASS`/`CONTACT_*`/`EVADE_CLEARANCE`/`BACKSTAB_APPROACH`/`BACKSTAB_ARC`/**`KNOCKBACK_DIST`·`KNOCKBACK_SPEED`**) · `IsBehindTarget`·**`IsRangedUnit`/`RANGED_MIN_RANGE`**가 public(Brain이 쓴다 — `VANTAGE_MIN_RANGE`를 이걸로 흡수했다) · ⚠️ **`ResolveHit` 시그니처 변경** — `bool ResolveHit(Unit&, const Vec3&, float, bool bMovingHitRule = false, uint64_t attackerId = 0)`. 서버에 반영할 때 **호출부 4곳**(근접 평타만 `true, u.id`, 방패 반격·범위·투사체는 기본값)을 같이 봐야 한다 |
-| `CombatSim.cpp` | 다름 (+505줄) | 위 전부의 구현 · **방어 태세 `attackSlow` 적용 수정**(preD/postD를 실제로 쓰게) · 암살자 회피 후 대기 · 백스탭 원호 접근 · `ResolveHit`이 `alerted`를 켠다(기습) · **이동 중 피격 크리+넉백+정지**(§4) |
-| `Unit.h` | 다름 (+56줄) | `bodyRadius`, `useNavGrid`, 내비 상태(`navPath`/`navIndex`/`repathTimer`), 거점(`vantagePos`/`hasVantage`/`vantageTimer`), 끼임 감지(`moveStuckTimer`/`moveProgDist`), **턴테이블**(`turnGauge`/`turnMax`/`turnRate`/`TurnReady`/`TurnRatio`), **`contactCd`**, **`alerted`**(기습 — 등 뒤의 적을 알아챘나), **밀려나는 중**(`pushDir`/`pushFaceAfter`/`pushRemaining`/`pushSpeed`/`pushLookDir` — 회피·넉백 공용 + `GetActionState`가 밀리는 중엔 Moving) |
+| `CombatSim.h` | 다름 (+80줄) | `SetNavGrid`/`Nav()`, `HasLineOfSight`, `FindVantagePoint`, `BuildPath`/`ResolveStep`/`ChaseStep`/`LastWalkableAlong`, `SeparateUnits`, `TryDefend`, `ApplyAreaDamage`, `OnDamaged`/`OnDefended`/**`OnContactCounter`**/**`OnEvade`**/**`OnStunned`**/**`OnKnockback`** 콜백, 상수(`REPATH_INTERVAL`/`PUSH_RATE`/`STUCK_*`/`VANTAGE_*`/`PROJ_HIT_MIN`) · **접촉 교전**(`ResolveContacts`/`TryShieldCounter`/`IsPushingThrough`/`IsBehindTarget`/`ActiveDefense`, 암살자 회피(`IsAssassinOnApproach`/`TryAssassinEvade`/`CancelAndStop`, `EVADE_*`), 밀어내기(`StartPushback`/`DrivePushback`/`PlanKnockback`/`AwayDir`/`TravelDir`, `KNOCKBACK_RANGE_MARGIN`), `AdvanceCommand`/`ReleaseCommand`, `PUSH_THROUGH_MASS`/`CONTACT_*`/`EVADE_CLEARANCE`/`BACKSTAB_APPROACH`/`BACKSTAB_ARC`/**`KNOCKBACK_DIST`·`KNOCKBACK_SPEED`**, **`STAGGER_ON_HIT`·`STAGGER_ON_BLOCK`**(12-15)) · `IsBehindTarget`·**`IsRangedUnit`/`RANGED_MIN_RANGE`**가 public(Brain이 쓴다 — `VANTAGE_MIN_RANGE`를 이걸로 흡수했다) · ⚠️ **`ResolveHit` 시그니처 변경** — `bool ResolveHit(Unit&, const Vec3&, float, bool bMovingHitRule = false, uint64_t attackerId = 0)`. 서버에 반영할 때 **호출부 4곳**(근접 평타만 `true, u.id`, 방패 반격·범위·투사체는 기본값)을 같이 봐야 한다 |
+| `CombatSim.cpp` | 다름 (+505줄) | 위 전부의 구현 · **방어 태세 `attackSlow` 적용 수정**(preD/postD를 실제로 쓰게) · 암살자 회피 후 대기 · 백스탭 원호 접근 · `ResolveHit`이 `alerted`를 켠다(기습) · **이동 중 피격 크리+넉백+정지**(§4) · **12-15 확실한 저지**: 경직 감소/수행 차단, 막아내도 정지+경직, `bMovingHit`=접근 중(Attack 포함), `DrivePushback` 경직 중 밀림 유지, `SegPointDist2D` 삭제 · **근접 판정 호**(`SWING_ARC_COS`, 선딜 중 facing 고정 `bWindingUp`) + **넉백 방향 = `swingDir`**(`TravelDir` 폐기) |
+| `Unit.h` | 다름 (+56줄) | `bodyRadius`, `useNavGrid`, 내비 상태(`navPath`/`navIndex`/`repathTimer`), 거점(`vantagePos`/`hasVantage`/`vantageTimer`), 끼임 감지(`moveStuckTimer`/`moveProgDist`), **턴테이블**(`turnGauge`/`turnMax`/`turnRate`/`TurnReady`/`TurnRatio`), **`contactCd`**, **`alerted`**(기습 — 등 뒤의 적을 알아챘나), **밀려나는 중**(`pushDir`/`pushFaceAfter`/`pushRemaining`/`pushSpeed`/`pushLookDir` — 회피·넉백 공용 + `GetActionState`가 밀리는 중엔 Moving), **`staggerRemaining`**(경직, 12-15), **`swingDir`**(선딜 시작 때 겨눈 방향, 12-15) |
 | `Class.h` | 다름 (+21/−9) | `ClassStats.bodyRadius` + 클래스별 값, 스탯 수치 조정, 마법사에 Meteor 추가 |
 | `Skill.h` | 다름 (+27줄) | `SkillType::Meteor`, `Skill.radius`, `MakeMeteor` |
-| `AIBrain.cpp` | 다름 (+38줄) | 내비/거점 연동 · **TankBrain 방어 태세 깜빡임 수정**(토글을 상태로 관리) · **GuardBrain 기습 규칙**(등 뒤의 적은 `alerted` 전까지 안 보임, 포위 시 정면 우선, **사거리 안에서만·제자리**, 밀려나는 중엔 끼어들지 않음, **원거리는 자동 반격 자체를 안 함**) |
+| `AIBrain.cpp` | 다름 (+38줄) | 내비/거점 연동 · **TankBrain 방어 태세 깜빡임 수정**(토글을 상태로 관리) · **GuardBrain 기습 규칙**(등 뒤의 적은 `alerted` 전까지 안 보임, 포위 시 정면 우선, **사거리 안에서만·제자리**, 밀려나는 중엔 끼어들지 않음, **원거리는 자동 반격 자체를 안 함**, **경직·스턴 중엔 판단 안 함**(12-15)) |
 | `Command.h` | 다름 (+1줄) | **`Command::holdPosition`** — 접근 금지(자동 반격 전용). 전에는 "같음"이었다 |
 | `Tests/` | **Client 전용** | Sim 단독 테스트(`ContactRulesTest.cpp`, `RunSimTests.ps1`). 서버로 복사할 필요 없다 — 서버에도 Sim이 있으니 거기서 쓰고 싶으면 그때 가져가면 된다 |
 | 같음 (복사 불필요) | — | `AIBrain.h`, `Brain.h`, `Commander.h`, `Item.h`, `Projectile.h`, `Vec3.h` |
@@ -257,6 +257,51 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
    ③ `HitReactMaxTime = 0.45`가 적당한지 — 길면 다 밀린 뒤에도 비틀거려 다음 명령 반응이 느려 보이고,
    짧으면 동작이 빨라져 우스워진다 ④ 멈춘 직후 다시 이동 명령을 주면 또 맞고 또 밀리는 연쇄가
    핀볼처럼 보이는지(그러면 넉백 쿨다운을 넣는다).
+4. ✅ **이동 중 피격 '확실한 저지' + 경직**(2026-12-15). 플레이에서 "맞아도 뚫고 나간다"는 피드백 →
+   300조합 시뮬로 재현해 원인 셋을 찾았다: ⓐ 방어 성공(패링·블록·회피)이면 멈추지 않음 14건
+   ⓑ 다른 적을 치러 가는 Attack 명령이면 넉백 제외 33건 ⓒ 몸을 스치며 맞으면 넉백이 앞으로 뒤집힘 17건.
+   고친 것: **경직**(`Unit::staggerRemaining`, 피격 0.40초 / 막아냄 0.25초 — 명령 수행·GuardBrain 판단 정지,
+   밀림은 계속) · 막아내도 `CancelAndStop`+경직(`TryDefend` 호출 수 불변 → rng 불변) · `bMovingHit`을
+   '접근 중'(Move, 또는 Attack인데 목표가 사거리 밖)으로 · `TravelDir`이 Attack도 인정 ·
+   `PlanKnockback`의 축 뒤집기를 **선딜 시작 시점 위치 되짚기**로 교체(다가왔으면 뒤로, 도망치다 맞았으면 앞으로) ·
+   `DrivePushback`은 경직 중엔 새 명령이 들어와도 밀림을 끊지 않는다. Sim 테스트 전부 통과(T13 신규 — 고치기 전 12건 중 8건 뚫림 → 0건).
+   ⚠️ **플레이 확인 필요**: ① 경직 0.4/0.25초 손맛 ② 막고도 멈추는 게 답답한지
+   상태이상은 지금 경직·기절(`stunRemaining`) 둘이다(속박은 필요해지면 같은 방식으로 필드 하나).
+5. ✅ **근접 판정 호 + 넉백 = 휘두른 방향**(2026-12-15, 같은 날 4번을 덮어씀). 플레이 판단:
+   "넉백은 상대가 때리는 방향" + **"선딜 중에 지나치면 안 맞는 게 정상"**.
+   - 근접은 선딜이 시작되면 겨눈 방향(`Unit::swingDir`)으로 **굳는다**(`bWindingUp` 동안 facing 갱신 안 함, 원거리는 예외).
+   - 휘두르는 순간 대상이 `swingDir` 기준 ±60°(`SWING_ARC_COS = 0.5`) 밖이면 **헛친다**(`OnAttackFired`는 나간다).
+   - 넉백 방향 = 때린 놈의 `swingDir`(4번의 '선딜 시작 위치 되짚기'·`TravelDir`를 대체). 정면 돌진 → 뒤로, 도망 → 앞으로.
+   Sim 테스트 전부 통과 — T11 (다)를 "옆을 지나치면 헛친다"로 바꿈(휘두름 1 / 맞음 0 / 끝 x=570),
+   T13은 정면 4건만 접촉(옆 40/70은 이제 헛침).
+   ⚠️ **플레이 확인 필요**: ① ±60°가 적당한지(좁히면 잘 피하고 넓히면 잘 맞는다) ② 휘두르는 동안 몸을 안 돌리는 게
+   어색하지 않은지 ③ 옆 40cm처럼 몸이 겹치는 거리도 몸을 비비며 빠져나가 헛친다 — 몸으로 막는 건 별개 문제
+   🧹 정리 완료(12-17): 옛 `sStart` 블록·`TravelDir`(선언·주석 처리한 정의)·옛 `else` 블록 삭제, 관련 주석을 `swingDir` 기준으로.
+   `FMUnit.h`에 잘못 들어갔던 `swingDir`/`attackFired`/`#include "Sim/Vec3.h"`도 뺐다(액터는 Sim 상태를 `UpdateFromSim`으로만 받는다).
+6. ✅ **채팅창 클릭 통과 + 행동창 떠 있을 때 시점 이동**(2026-12-17, UE 레이어만 — Sim·서버 무관). 빌드 성공 확인.
+   - 채팅: `WBP_Chat`에서 마우스를 받는 건 `MessageScroll`(ScrollBox, 기본 Visible) 하나였다(MCP로 위젯 트리 확인).
+     엔진 소스상 ScrollBox는 스크롤이 생기면 휠·우클릭을 먹는다 → 채팅창 위에서 줌·우클릭 회전이 막혔다.
+     평소엔 `HitTestInvisible`, 입력 중(`BeginTyping`)에만 `Visible`(휠로 기록 보기) — `FMChatWidget.cpp`.
+   - 시점: 원인은 UI가 아니라 `PlayerTick`의 선택 유닛 추적 — 링이 떠 있으면(`HasSelectedUnit()`) 매 프레임
+     카메라를 유닛 쪽으로 `VInterpTo`해서 WASD가 바로 되끌려 갔다. 이제 WASD를 누르면 그 선택 동안 추적을 끊고
+     (`bCamFollowBroken`), **다른 유닛을 고르면** 다시 따라간다. 변화 감지는 `AFMSimManager::GetSelectedUnitId()`(신규, 원본 id)로 —
+     `HasSelectedUnit()`으로 보면 목록을 열었다 닫는 순간 카메라가 되끌려 간다.
+   ⚠️ **플레이 확인 필요**: ① 채팅창 위 좌클릭·우클릭 드래그·휠이 월드로 가는지(좌클릭은 원래도 통과해야 했다 —
+   그래도 막히면 다른 위젯, Widget Reflector "Pick Hit-Testable Widgets"로 확인) ② 입력 중 휠로 기록이 올라가는지
+   ③ 링 띄운 채 WASD로 옮긴 시점이 유지되는지 ④ 같은 유닛을 다시 클릭해도 재추적되지 않는다 — 불편하면
+   "다시 클릭 = 재추적"이나 복귀 키를 붙인다.
+7. ✅ **적 위에 마우스를 올려도 공격 표시가 안 뜸**(2026-12-17, UE 레이어만). 빌드 성공 확인.
+   원인: 유닛 액터는 충돌이 없다(`NoCollision`) → 커서 트레이스가 몸을 지나 **뒤의 땅**에 맞고, 그 땅 좌표로
+   `FindEnemyNear`(평면 80/60cm)를 찾았다 → 발밑은 잡히고 몸통·머리는 빗나감(카메라를 눕힐수록 심함).
+   같은 빌드로 한 판은 되고 한 판은 안 된 이유(로그로 확인 — 가리킨 위치 차이).
+   고침: `AFMSimManager::FindEnemyOnRay`(신규) — 커서 광선(`DeprojectMousePositionToWorld`)과 적의 발→머리(180cm) 선분 사이 거리.
+   미리보기(`PlayerTick`)·확정(`OnLeftReleased`) 반경을 70으로 통일(전엔 80/60이라 빨간 표시가 떠도 떼면 빗나가는 틈이 있었다).
+   **같은 날 아군 선택·스킬 대상도 광선 방식으로 통일**(빌드 성공 확인): 공용 `RayToBodyDist`(private) 위에
+   `FindUnitOnRay`(진영 무관, `HandleClick(RayOrigin, RayDir)`가 씀) / `FindEnemyOnRay` / `FindUnitOnRayFiltered`
+   (스킬 클릭·조준 미리보기). 반경은 전부 70. 옛 땅 좌표판 `FindUnitNear`·`FindUnitNearFiltered`·`FindEnemyNear`는 삭제.
+   지점 지정 스킬(`CastSkillAtPoint`)과 이동 목적지는 여전히 땅 좌표 — 그게 맞다.
+   ✅ **플레이 확인 완료**(12-17): "잘 된다". 남은 관찰 거리: 앞뒤로 겹쳐 서 있으면 카메라에 가까운 쪽이 아니라
+   광선 중심에 가까운 쪽이 잡힌다 — 거슬리면 거리 동률 근처에서 카메라 가까운 쪽 우선을 넣는다.
 
 ### STEP 2: 전투 시각화 (진행 중 — 가장 큰 '보이는' 구멍)
 
@@ -355,7 +400,11 @@ Sim은 선딜→발사→후딜→사망까지 다 돌고 있는데 **화면이 
 **빌드**
 - **`/utf-8` 프로젝트 전역 필수** — 한글 주석 cp949 오독 → ODR 크래시(한 세션 날림). 서버/클라 vcxproj 모든 구성 `AdditionalOptions`.
 - 빌드 명령 (`-Project`는 **지금 체크아웃 경로**로 — PC마다 다르다, §0.5):
-  `& "C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\Build.bat" --% FabledMercenariesEditor Win64 Development -Project="<체크아웃>\FabledMercenaries.uproject" -WaitMutex`
+  `& "<엔진>\Engine\Build\BatchFiles\Build.bat" --% FabledMercenariesEditor Win64 Development -Project="<체크아웃>\FabledMercenaries.uproject" -WaitMutex`
+  - **UE 5.9 (2026-12-17~)**: PC A 엔진 = `C:\Users\CODE16\Epic Games\UE_5.9`. 업그레이드 때 같이 고친 것 —
+    `*.Target.cs`의 `IncludeOrderVersion` `Unreal5_7`→`Unreal5_9`(5.7 순서는 5.10에서 지원 끊김),
+    MCP ini 섹션 `[/Script/ModelContextProtocolEngine.…]`→`[/Script/ModelContextProtocol.ModelContextProtocolSettings]`.
+    `DefaultBuildSettings = V6`은 그대로(최신 V8, 로그에 "requires upgrade to V8" — 5.8 때부터 있던 경고, 올리면 컴파일 기본값이 바뀜).
 - **헤더(UFUNCTION/멤버/시그니처/신규 UPROPERTY) 변경 → 에디터 닫고 풀 리빌드.** 본체(.cpp)만이면 Live Coding OK.
 - **🔴 Live Coding ↔ 풀 빌드 교착** (2026-11-25에 한 시간 날림)
   - 증상: `Ctrl+Alt+F11`은 "**no code changes detected**", 풀 빌드는 "**Unable to build while Live Coding is active**". 양쪽이 서로를 막고 에디터는 옛 DLL을 계속 쓴다.
