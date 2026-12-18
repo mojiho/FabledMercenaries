@@ -1,6 +1,6 @@
 # Fabled Mercenaries — 진행 현황 & 다음 할 일 (STATUS)
 
-> 단일 "지금 어디까지 했고 다음에 뭐 할지" 참조. 최종 갱신: **2026-12-17**.
+> 단일 "지금 어디까지 했고 다음에 뭐 할지" 참조. 최종 갱신: **2026-12-18**.
 > 관련 문서: 전투/클래스 설계 `combat_class_design.md`, P0 프로토타입 설계 `prototype_phase_p0_design.md`, 서버 설계 `server_technical_design_v2.md`, **아트 파이프라인 `art_pipeline.md`**.
 >
 > 제약 메모: 1인 **프로그래머** — 코드/개발 시간 충분, **병목은 아트(특히 3D 모델링)**. 전략은 `art_pipeline.md` 참조(베이스 에셋+Mixamo+툰 셰이더+모듈러로 우회).
@@ -88,7 +88,7 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
   충돌은 엔진 `Ragdoll` 프로파일: `Visibility`를 무시하므로 **바닥 높이 측정·장애물 판정·클릭(전부 `ECC_Visibility`)에 시체가 안 걸린다.** 바닥(WorldStatic)에만 떨어진다.
   ⚠️ Mesh가 루트라 물리가 켜지면 위치를 물리가 쥔다 → `UpdateFromSim`이 중간에 빠진다(페이드 처리 **뒤**에서. 앞에서 빠지면 시체가 영영 안 보인다).
   ⚠️ **되살린 용병 경로(`EndRagdoll`)는 아직 안 타 봤다.** 부활시킨 용병이 시체처럼 끌려다니면 호출 지점이 틀린 것.
-- **승패 처리** — 적 전멸=승리, 아군 전멸=패배. `OnCombatEnded` → 월드맵 복귀(`ReturnDelay` 뒤).
+- **승패 처리** — 적 전멸=승리, 아군 전멸=패배. `OnCombatEnded` → 결과 창 확인 → 월드맵 복귀(결과 창을 지정 안 했으면 `ReturnDelay` 뒤 자동). 보상·결과 창은 §3 9번.
 
 **인카운터 / 맵**
 - **조우 연출** — 심볼 접촉 → 암전 → 전투 배치 → 밝아지며 양 진영이 맵 끝에서 달려 들어옴(유닛마다 출발 시각 어긋남). 연출 중 조작 차단.
@@ -114,7 +114,7 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
 - 모달이 화면에 붙어 있으면 `UI Only`, 아니면 `Game+UI`. 위젯은 **모드를 직접 걸지 말고** `ApplyBaseInputMode`만 부른다. 포커스만 옮기고 싶으면 인자로 위젯을 준다.
 - 모달 생존 판정은 `IsVisible()`만으로 부족하다 — `RemoveFromParent()`가 슬레이트 부모만 떼고 visibility는 그대로 두므로, **부모가 붙어 있는지까지** 본다(엔진도 `UWidget::RemoveFromParent()`에서 같은 판정을 쓴다). 안 그러면 `ClearModalUI`를 빼먹었을 때 입력이 영영 갇힌다.
 - 채팅은 슬레이트 **입력 프리프로세서**로 Enter를 잡으므로 `UI Only` 중에도 열린다. 그래서 채팅 여는 쪽도 `ApplyBaseInputMode(InputBox)`를 거친다 — 모달이 떠 있으면 `UI Only`를 유지한 채 포커스만 간다(안 그러면 대화창 위에서 WASD·클릭이 되살아난다).
-- ⚠️ **모달 경로는 아직 실행된 적이 없다.** `SetModalUI`/`ClearModalUI`를 부르는 곳이 없다(대화창이 없어서). 대화 UI를 붙일 때 같이 검증할 것.
+- ⚠️ **모달 경로는 아직 실행된 적이 없다.** 첫 사용자는 전투 결과 창(`HandleBattleResult`/`HandleResultConfirmed`, 2026-12-18 빌드 확인) — §3 9번에서 같이 검증할 것.
 
 **무기 외형** — `DT_WeaponVisuals` + `FindWeaponVisual`로 장비 아이템 → 손에 들 메시.
 
@@ -302,6 +302,27 @@ P0 싱글 프로토타입이 **"탐험 → 조우 → 전투 → 복귀"의 한 
    지점 지정 스킬(`CastSkillAtPoint`)과 이동 목적지는 여전히 땅 좌표 — 그게 맞다.
    ✅ **플레이 확인 완료**(12-17): "잘 된다". 남은 관찰 거리: 앞뒤로 겹쳐 서 있으면 카메라에 가까운 쪽이 아니라
    광선 중심에 가까운 쪽이 잡힌다 — 거슬리면 거리 동률 근처에서 카메라 가까운 쪽 우선을 넣는다.
+8. ✅ **휠 클릭 드래그로 시점 이동 — 전투 중에만**(2026-12-18, UE 레이어만). 빌드 성공 확인.
+   땅을 잡아끄는 방식(오른쪽으로 끌면 카메라는 왼쪽). XY만 움직이고 높이·각도·줌은 그대로 — `AFM_CameraPawn::DragPanCamera`.
+   이동량은 중심점 둘레 땅 1m가 화면에서 몇 픽셀인지 매번 투영해서 구한다(줌·각도·해상도가 다 반영된다. FOV 식을 직접 쓰지 않는다).
+   입력은 IMC가 아니라 `BindKey(MiddleMouseButton)` → `OnPanPressed`, 이후 `PlayerTick`의 `UpdateCameraPan`이 키 상태를 직접 본다.
+   전투 밖에선 동작하지 않는다(`UpdateCameraPan`이 `IsInCombat()`을 본다) — 탐험·월드맵 카메라는 늘 아바타를 따라간다.
+   추적 끊기는 WASD와 같은 `bCamFollowBroken` — 다른 유닛을 고르면 다시 따라간다.
+   ⚠️ **플레이 확인 필요**: ① 줌을 바꿔도 잡은 땅이 커서를 따라오는지(화면 위아래 끝은 조금 어긋나는 게 정상)
+   ② 링이 떠 있을 때·이동/스킬 조준 중에도 끌리는지 ③ 탐험·월드맵에선 안 끌리고, 끄는 도중 전투가 끝나면 멈추는지 ④ 끄는 방향이 편한지.
+9. ✅ **전투 보상 + 결과 창**(2026-12-18, UE 레이어 + `Meta/Player.h` — Sim·서버 무관). **C++ 코드·빌드 성공 확인. WBP는 아직 확인 안 함.**
+   - 보상: `FFMEncounterDef`에 `Gold`(기본 50)·`Loot`(아이템/개수/확률) → 이겼을 때만 `UFMGameInstance::GrantReward`가
+     `MetaPlayer::gold`와 인벤토리에 넣고 채팅에 "획득 — …"을 남긴다. 확률은 **Sim 밖**(`FMath::FRand`)에서 굴린다(Sim 난수를 쓰면 결정성이 흔들린다).
+     에디터에서 고르는 `EFMItem`은 Sim `ItemType`의 사본 — 아이템을 추가하면 **둘 다** 고친다(`static_assert`는 이미 있는 값이 어긋난 것만 잡고, 빠뜨린 새 항목은 못 잡는다).
+   - 흐름: `CheckCombatResolution` → `EndEncounter`(로스터 기록) → `FFMBattleResult` 작성 → `OnBattleResult` → 컨트롤러가 창을 띄움 →
+     확인 → `ConfirmBattleResult` → 월드맵 복귀. **구독자가 없으면(Battle Result Class 미지정) 예전처럼 `ReturnDelay` 뒤 자동 복귀.**
+   - 확인을 기다리는 동안(`IsAwaitingResult`) 심볼은 멈추고, 패배 뒤 재전투 대기(`CooldownLeft`)도 줄지 않는다 — 창을 닫은 뒤부터 센다.
+   - 에디터 작업(확인되면 지울 것): ① `Content/UI/WBP_BattleResult`(부모 `FMBattleResultWidget`, `TitleText`/`MercList`/`GoldText`/`RewardList`/`ConfirmButton`)
+     ② `BP_TopDownController` → Battle Result Class ③ `Lvl_TopDown` 심볼의 Loot.
+   ⚠️ **플레이 확인 필요**: ① 승리·패배 표시와 실제 인벤토리 반영 ② 창이 뜬 동안 WASD·클릭·휠이 막히고 닫으면 풀리는지(모달 경로 첫 실사용)
+   ③ 창이 뜬 채 Enter 채팅을 열고 닫아도 계속 막혀 있는지 ④ 확인 → 월드맵 복귀(`Lvl_TopDown` 직접 플레이면 복귀할 맵이 없어 그대로 남는 게 정상)
+   ⑤ 마지막 적이 죽자마자 유닛이 사라져 사망 연출이 안 보이는 게 거슬리는지(그러면 창을 한 박자 늦춘다).
+   아직 없는 것: 골드 쓸 곳, 저장(게임을 끄면 골드·아이템이 사라진다), 유닛별 준 피해·처치 수(Sim 피해 이벤트에 때린 쪽 id가 필요).
 
 ### STEP 2: 전투 시각화 (진행 중 — 가장 큰 '보이는' 구멍)
 

@@ -14,6 +14,26 @@ class UStaticMesh;
 class UAnimMontage;
 class UAnimSequenceBase;
 
+/** Sim의 ItemType 미러 — Sim은 UENUM을 못 달아서 에디터에서 고를 사본을 둔다 (EFMClass와 같은 방식) */
+UENUM(BlueprintType)
+enum class EFMItem : uint8
+{
+	None           = 0  UMETA(DisplayName = "없음"),
+	HealPotion     = 1  UMETA(DisplayName = "회복 포션"),
+	IronSword      = 2  UMETA(DisplayName = "철검"),
+	LeatherArmor   = 3  UMETA(DisplayName = "가죽 갑옷"),
+	PowerRing      = 4  UMETA(DisplayName = "힘의 반지"),
+	SwordAndShield = 5  UMETA(DisplayName = "검과 방패"),
+	TwinSwords     = 6  UMETA(DisplayName = "쌍검")
+};
+
+static_assert((uint8)EFMItem::HealPotion     == (uint8)ItemType::HealPotion,     "EFMItem이 Sim의 ItemType과 어긋남");
+static_assert((uint8)EFMItem::IronSword      == (uint8)ItemType::IronSword,      "EFMItem이 Sim의 ItemType과 어긋남");
+static_assert((uint8)EFMItem::LeatherArmor   == (uint8)ItemType::LeatherArmor,   "EFMItem이 Sim의 ItemType과 어긋남");
+static_assert((uint8)EFMItem::PowerRing      == (uint8)ItemType::PowerRing,      "EFMItem이 Sim의 ItemType과 어긋남");
+static_assert((uint8)EFMItem::SwordAndShield == (uint8)ItemType::SwordAndShield, "EFMItem이 Sim의 ItemType과 어긋남");
+static_assert((uint8)EFMItem::TwinSwords     == (uint8)ItemType::TwinSwords,     "EFMItem이 Sim의 ItemType과 어긋남");
+
 USTRUCT(BlueprintType)
 struct FFMItemInfo
 {

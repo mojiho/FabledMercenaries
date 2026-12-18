@@ -4,6 +4,7 @@
 #include "Meta/Player.h"
 #include "FMEncounter.h"
 #include "FMItemTypes.h"
+#include "FMGameInstance.h"
 #include "FMSimManager.generated.h"
 
 enum class ESimEvt : uint8
@@ -80,6 +81,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FFMMenuCancel);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FFMCombatEnded, bool, bVictory);
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FFMCombatStateChanged, bool, bNowInCombat);
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FFMBattleResultReady, const FFMBattleResult&, Result);
 
 UCLASS()
 class FABLEDMERCENARIES_API AFMSimManager : public AActor
@@ -263,7 +266,18 @@ public:
 	/** 전투 종료 통지 — true=승리(적 전멸), false=패배(아군 전멸). UI/월드맵이 구독 */
 	UPROPERTY(BlueprintAssignable, Category = "Encounter")
 	FFMCombatEnded OnCombatEnded;
+	
+	/** 결과 창에 띄울 내용. 구독자가 있으면 ConfirmBattleResult가 올 때까지 월드맵 복귀를 미룬다 */
+	UPROPERTY(BlueprintAssignable, Category = "Encounter")
+	FFMBattleResultReady OnBattleResult;
 
+	/** 결과 창에서 확인을 눌렀다 — 미뤄 둔 월드맵 복귀를 한다 */
+	UFUNCTION(BlueprintCallable, Category = "Encounter")
+	void ConfirmBattleResult();
+
+	UFUNCTION(BlueprintPure, Category = "Encounter")
+	bool IsAwaitingResult() const { return bAwaitingResult; }
+	
 	/**
 	 * 전투 시작/종료 통지 — 전투 밖에서만 쓰는 UI(캐릭터 창·인벤토리)가 숨었다 나오는 데 쓴다.
 	 * OnCombatEnded와 달리 '시작'도 알리고 승패는 모른다.
@@ -486,7 +500,9 @@ private:
 	TMap<uint64, TObjectPtr<class AFMUnit>> UnitActors; // Sim id → 화면 액터
 
 	bool bInCombat = false; // 전투 중인가 (false = 탐험)
-
+	
+	bool bAwaitingResult = false; // 결과 창의 확인을 기다리는 중
+	
 	/** bInCombat을 바꾸는 유일한 통로 — 값이 실제로 바뀔 때만 OnCombatStateChanged를 쏜다 */
 	void SetCombatActive(bool bActive);
 
@@ -552,6 +568,7 @@ private:
 	bool bEncounterTransition = false;
 	float IntroEndTime = 0.f; // 등장 연출이 끝나는 월드 시간
 	FFMEncounterDef PendingDef;
+	FFMEncounterDef ActiveDef; // 지금 치르는 전투 — 이겼을 때 보상을 여기서 꺼낸다
 	FVector PendingCenter = FVector::ZeroVector;
 	FVector PendingDir = FVector::ForwardVector;
 	TWeakObjectPtr<AActor> PendingSymbol;

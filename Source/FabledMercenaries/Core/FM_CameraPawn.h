@@ -102,6 +102,9 @@ public:
 	/** 카메라 패닝 (X/Y 이동) - WASD 축 입력용 (방향 -1~1) */
 	void MoveCamera(FVector2D Direction);
 
+	/** 휠 클릭 드레그 이동 - */
+	void DragPanCamera(const FVector2D& PixelDelta);
+	
 	/** 줌 인/아웃 (양수 = 줌 인, 음수 = 줌 아웃) */
 	void ZoomCamera(float Value);
 

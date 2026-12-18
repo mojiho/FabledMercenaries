@@ -614,6 +614,7 @@ void AFMSimManager::StartEncounter(const FFMEncounterDef& Def, const FVector& Ce
 		if (Unit* U = Sim.GetUnit(Id))
 			U->facing = (U->faction == Faction::Player) ? FaceAlly : FaceEnemy;
 
+	ActiveDef = Def;
 	SetCombatActive(true);
 
 	UE_LOG(LogTemp, Warning, TEXT("[FM] 인카운터 시작 '%s' — 아군 %d기(생존 %d), 적 %d기 (중점 %s)"),
@@ -781,18 +782,45 @@ void AFMSimManager::CheckCombatResolution()
 	LogSystem(bVictory ? TEXT("승리했습니다") : TEXT("패배했습니다"));
 
 	EndEncounter();
+
+	// 결과 정리 — EndEncounter가 용병의 체력·생사를 로스터에 적은 뒤라야 맞는 값이 나온다
+	FFMBattleResult Result;
+	Result.bVictory = bVictory;
+	if (UFMGameInstance* GI = GetWorld()->GetGameInstance<UFMGameInstance>())
+	{
+		if (bVictory) GI->GrantReward(ActiveDef.Gold, ActiveDef.Loot, Result);
+		Result.TotalGold = GI->GetGold();
+		Result.Mercs     = GI->GetRoster();
+	}
+
 	OnCombatEnded.Broadcast(bVictory);   // 정리 후에 알린다 — 구독자가 바로 다음 인카운터를 걸 수 있게
 
+	// 결과 창이 있으면 확인을 누를 때까지 기다린다
+	if (OnBattleResult.IsBound())
+	{
+		bAwaitingResult = true;
+		OnBattleResult.Broadcast(Result);
+		return;
+	}
+
+	// 결과 창이 없으면(WBP 미지정) 예전처럼 잠깐 뒤 자동 복귀
 	if (bReturnToWorldMapAfterCombat)
 	{
-		// 즉시 OpenLevel 하면 승패 연출을 볼 틈이 없고, 같은 프레임에 레벨이 날아가
-		// 구독자들이 정리 중에 파괴된다. 한 박자 뒤로 미룬다.
 		if (ReturnDelay > 0.f)
 			GetWorldTimerManager().SetTimer(ReturnTimer, this, &AFMSimManager::ReturnToWorldMap, ReturnDelay, false);
 		else
 			ReturnToWorldMap();
 	}
 }
+
+void AFMSimManager::ConfirmBattleResult()
+{
+	if (!bAwaitingResult) return;
+	bAwaitingResult = false;
+
+	if (bReturnToWorldMapAfterCombat) ReturnToWorldMap();
+}
+
 
 void AFMSimManager::Tick(float DeltaSeconds)
 {

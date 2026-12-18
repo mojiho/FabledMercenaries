@@ -33,6 +33,20 @@ struct FFMMercInfo
 	UPROPERTY(BlueprintReadOnly) FFMItemInfo Accessory;
 };
 
+
+/** 전투 한 판의 결과 — 결과 창은 이것만 보고 그린다 */
+USTRUCT(BlueprintType)
+struct FFMBattleResult
+{
+	GENERATED_BODY()
+	UPROPERTY(BlueprintReadOnly, Category = "Result") bool  bVictory  = false;
+	UPROPERTY(BlueprintReadOnly, Category = "Result") int32 Gold      = 0;   // 이번에 얻은 골드
+	UPROPERTY(BlueprintReadOnly, Category = "Result") int32 TotalGold = 0;   // 보유 골드
+	UPROPERTY(BlueprintReadOnly, Category = "Result") TArray<FFMItemInfo> Items;
+	UPROPERTY(BlueprintReadOnly, Category = "Result") TArray<FFMMercInfo> Mercs;   // 전투 뒤의 상태
+};
+
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FFMRosterChanged);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FFMMercSelected, int32, MercId);
 
@@ -99,6 +113,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	bool UnequipMercSlot(int32 MercId, int32 Slot);
 
+	void GrantReward(int32 Gold, const TArray<FFMLootEntry>& Loot, struct FFMBattleResult& Out);
+	
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	int32 GetGold() const { return Meta.gold; }
+	
 	/** 카드 클릭 등으로 용병을 고름 — 캐릭터 창이 구독해서 열린다 */
 	UFUNCTION(BlueprintCallable, Category = "Roster")
 	void SelectMerc(int32 MercId) { ActiveMercId = MercId; OnMercSelected.Broadcast(MercId); }

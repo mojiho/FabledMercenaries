@@ -97,6 +97,38 @@ void AFM_CameraPawn::MoveCamera(FVector2D Direction)
 	AddActorWorldOffset(Delta);                                 // 폰(중심점) 이동
 }
 
+void AFM_CameraPawn::DragPanCamera(const FVector2D& PixelDelta)
+{
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC|| PixelDelta.IsNearlyZero()) return;
+	
+	AbortExpand();
+	
+	const FRotator YawRot(0.f, CameraBoom->GetRelativeRotation().Yaw, 0.f);
+	const FVector Forward = YawRot.RotateVector(FVector::ForwardVector);
+	const FVector Right = YawRot.RotateVector(FVector::RightVector);
+	
+	// 중심점 근처의 땅 1m가 화면에서 몇 픽셀인지 잰다.
+	// 줌·각도·해상도가 이 값에 다 들어 있어서, 줌을 바꿔도 땅이 커서를 따라온다
+	constexpr double Half = 50.0;
+	const FVector Pivot = GetActorLocation();
+	FVector2D L, R, N, F;
+	if (!PC->ProjectWorldLocationToScreen(Pivot - Right * Half, L)
+		|| !PC->ProjectWorldLocationToScreen(Pivot + Right * Half, R)
+		|| !PC->ProjectWorldLocationToScreen(Pivot - Forward * Half, N)
+		|| !PC->ProjectWorldLocationToScreen(Pivot + Forward * Half, F)) return;
+
+	const double PxRight = FMath::Abs(R.X - L.X);
+	if (PxRight < 1.0) return;
+	// 카메라를 눕힐수록 앞뒤가 납작해져 조금만 끌어도 멀리 날아간다 — 하한을 둔다
+	const double PxForward = FMath::Max(FMath::Abs(F.Y - N.Y), PxRight * 0.35);
+
+	// 땅을 끌어오는 것이므로 좌우는 반대로. 화면 Y는 아래가 +라 앞뒤는 그대로 더하면 된다
+	const FVector Delta = Right * (-PixelDelta.X * Half * 2.0 / PxRight)
+		+ Forward * (PixelDelta.Y * Half * 2.0 / PxForward);
+	AddActorWorldOffset(Delta); // Right·Forward 모두 Z=0 → 높이 불변
+}
+
 void AFM_CameraPawn::RotateCamera(float AxisValue)
 {
 	AbortExpand();

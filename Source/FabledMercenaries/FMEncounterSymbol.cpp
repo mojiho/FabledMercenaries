@@ -92,18 +92,19 @@ void AFMEncounterSymbol::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	if (CooldownLeft > 0.f) CooldownLeft -= DeltaSeconds;
-
 	AFMSimManager* M = Mgr.Get();
 	if (!M) return;
 
 	// 전투 중(암전 전환 포함)엔 심볼이 멈춘다 — 배회하다 다른 심볼을 끌고 오는 사고 방지
-	if (M->IsInCombat() || M->IsEncounterTransitioning())
+	if (M->IsInCombat() || M->IsEncounterTransitioning() || M->IsAwaitingResult())
 	{
 		if (Avatar) Avatar->SetActorHiddenInGame(true);   // 심볼이 숨을 때 아바타만 남으면 안 된다
 		return;
 	}
 	if (Avatar) Avatar->SetActorHiddenInGame(IsHidden());
+
+	// 전투·결과 창 동안엔 줄지 않는다 — 창을 닫은 뒤부터 센다
+	if (CooldownLeft > 0.f) CooldownLeft -= DeltaSeconds;
 
 	if (bDrawDebugRadius)
 	{

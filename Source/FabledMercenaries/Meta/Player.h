@@ -41,6 +41,7 @@ struct MetaPlayer
 {
 	uint64_t id = 0;                      // Commander.id(playerId)와 동일 키
 	std::vector<ItemStack> inventory;
+	int32_t gold = 0;
 	std::vector<Mercenary> roster;        // 보유 용병 — 전투 시 이 순서대로 한 줄로 선다
 	uint32_t nextMercId = 1;
 

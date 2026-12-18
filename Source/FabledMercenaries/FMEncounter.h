@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataTable.h"
 #include "Sim/Class.h"
+#include "FMItemTypes.h"
 #include "FMEncounter.generated.h"
 
 /**
@@ -70,6 +71,23 @@ struct FFMUnitSpawn
 	FVector2D Offset = FVector2D::ZeroVector;
 };
 
+/** 전리품 한 줄 */
+USTRUCT(BlueprintType)
+struct FFMLootEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reward")
+	EFMItem Item = EFMItem::HealPotion;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reward", meta = (ClampMin = "1"))
+	int32 Count = 1;
+
+	/** 나올 확률 (0~1). 1이면 항상 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reward", meta = (ClampMin = "0", ClampMax = "1"))
+	float Chance = 1.f;
+};
+
 /**
  * 인카운터 1건의 정의 — 심볼이 들고 있다가 접촉 시 SimManager에 넘긴다.
  * DataTable 행으로도 쓸 수 있게 FTableRowBase 상속.
@@ -97,4 +115,12 @@ struct FFMEncounterDef : public FTableRowBase
 	/** 양 진영 기준선 사이 거리(cm). 조우 지점을 가운데 두고 절반씩 물러선다 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter")
 	float Separation = 600.f;
+	
+	/** 이겼을때 받는 골드 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Reward", meta = (ClampMin = "0"))
+	int32 Gold = 50;
+	
+	/** 전리품 — 줄마다 따로 확률을 굴린다 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Reward")
+	TArray<FFMLootEntry> Loot;
 };

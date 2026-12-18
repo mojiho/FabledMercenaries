@@ -10,15 +10,15 @@
 FFMMercInfo UFMGameInstance::MakeMercInfo(const Mercenary& M)
 {
 	FFMMercInfo I;
-	I.MercId    = (int32)M.id;
+	I.MercId = (int32)M.id;
 	I.UnitClass = FromSimClass(M.unitClass);
 	I.ClassName = FText::FromString(FMClassLabel(M.unitClass));
-	I.Hp        = M.hp;
-	I.MaxHp     = M.TotalMaxHp();
-	I.bAlive    = M.alive;
-	I.Attack    = M.TotalAttack();
-	I.Weapon    = FMMakeItemInfo(M.equip[(int)EquipSlot::Weapon    - 1], 1);
-	I.Armor     = FMMakeItemInfo(M.equip[(int)EquipSlot::Armor     - 1], 1);
+	I.Hp = M.hp;
+	I.MaxHp = M.TotalMaxHp();
+	I.bAlive = M.alive;
+	I.Attack = M.TotalAttack();
+	I.Weapon = FMMakeItemInfo(M.equip[(int)EquipSlot::Weapon - 1], 1);
+	I.Armor = FMMakeItemInfo(M.equip[(int)EquipSlot::Armor - 1], 1);
 	I.Accessory = FMMakeItemInfo(M.equip[(int)EquipSlot::Accessory - 1], 1);
 	return I;
 }
@@ -34,7 +34,11 @@ TArray<FFMMercInfo> UFMGameInstance::GetRoster() const
 FFMMercInfo UFMGameInstance::GetMercInfo(int32 MercId, bool& bFound) const
 {
 	for (const Mercenary& M : Meta.roster)
-		if ((int32)M.id == MercId) { bFound = true; return MakeMercInfo(M); }
+		if ((int32)M.id == MercId)
+		{
+			bFound = true;
+			return MakeMercInfo(M);
+		}
 	bFound = false;
 	return FFMMercInfo();
 }
@@ -65,11 +69,12 @@ bool UFMGameInstance::UseItemOnMerc(int32 MercId, int32 ItemId)
 	}
 
 	const bool bEquip = GetItemDef((uint32)ItemId).category == ItemCategory::Equipment;
-	const bool bOk = bEquip ? Meta.Equip((uint32)MercId, (uint32)ItemId)
-	                        : Meta.UseOnMerc((uint32)MercId, (uint32)ItemId);
+	const bool bOk = bEquip
+		                 ? Meta.Equip((uint32)MercId, (uint32)ItemId)
+		                 : Meta.UseOnMerc((uint32)MercId, (uint32)ItemId);
 
 	UE_LOG(LogTemp, Warning, TEXT("[FM] %s %s → 용병 #%d : %s"),
-		*FMItemName((uint32)ItemId), bEquip ? TEXT("장착") : TEXT("사용"), MercId, bOk ? TEXT("성공") : TEXT("실패"));
+	       *FMItemName((uint32)ItemId), bEquip ? TEXT("장착") : TEXT("사용"), MercId, bOk ? TEXT("성공") : TEXT("실패"));
 	if (bOk)
 	{
 		LogRoster(TEXT("아이템 사용 후"));
@@ -87,7 +92,8 @@ bool UFMGameInstance::UnequipMercSlot(int32 MercId, int32 Slot)
 	}
 
 	const bool bOk = Meta.Unequip((uint32)MercId, (EquipSlot)Slot);
-	UE_LOG(LogTemp, Warning, TEXT("[FM] %s 해제 → 용병 #%d : %s"), *FMSlotName(Slot), MercId, bOk ? TEXT("성공") : TEXT("실패"));
+	UE_LOG(LogTemp, Warning, TEXT("[FM] %s 해제 → 용병 #%d : %s"), *FMSlotName(Slot), MercId,
+	       bOk ? TEXT("성공") : TEXT("실패"));
 	if (bOk)
 	{
 		LogRoster(TEXT("장비 해제 후"));
@@ -95,6 +101,41 @@ bool UFMGameInstance::UnequipMercSlot(int32 MercId, int32 Slot)
 	}
 	return bOk;
 }
+
+void UFMGameInstance::GrantReward(int32 Gold, const TArray<FFMLootEntry>& Loot, struct FFMBattleResult& Out)
+{
+	TArray<FString> Got;
+
+	if (Gold > 0)
+	{
+		Meta.gold += Gold;
+		Out.Gold += Gold;
+		Got.Add(FString::Printf(TEXT("골드 %d"), Gold));
+	}
+	
+	// 확률은 Sim 밖에서 굴린다 - Sim 의 난수를 쓰면 전투 결과의 결정성이 흔들린다.
+	for (const FFMLootEntry& L : Loot)
+	{
+		if (L.Item == EFMItem::None || L.Count <= 0) continue;
+		if (FMath::FRand() > L.Chance) continue;   // 이번엔 안 나왔다
+
+		Meta.Add((uint32)L.Item, L.Count);
+		Out.Items.Add(FMMakeItemInfo((uint32)L.Item, L.Count));
+		Got.Add(FString::Printf(TEXT("%s x%d"), *FMItemName((uint32)L.Item), L.Count));
+	}
+	
+	if (Got.Num() == 0) return;
+	
+	const FString Line = FString::Join(Got, TEXT(", "));
+	UE_LOG(LogTemp, Warning, TEXT("[FM] 전투 보상 — %s (보유 골드 %d)"), *Line, Meta.gold);
+
+	if (UFMChatSubsystem* C = GetSubsystem<UFMChatSubsystem>())
+		C->PostSystem(FString::Printf(TEXT("획득 — %s"), *Line));
+
+	OnRosterChanged.Broadcast();   // 열려 있는 인벤토리·캐릭터 창을 다시 그린다
+}
+
+
 void UFMGameInstance::Init()
 {
 	Super::Init();
@@ -125,7 +166,7 @@ void UFMGameInstance::Init()
 
 void UFMGameInstance::RestAllMercenaries()
 {
-	const int32 Total   = (int32)Meta.roster.size();
+	const int32 Total = (int32)Meta.roster.size();
 	const int32 Revived = Total - Meta.AliveMercCount();
 
 	Meta.RestAll();
@@ -136,10 +177,10 @@ void UFMGameInstance::RestAllMercenaries()
 	if (UFMChatSubsystem* C = GetSubsystem<UFMChatSubsystem>())
 	{
 		C->PostSystem(Revived > 0
-			? FString::Printf(TEXT("야영지에서 쉬었습니다 — 용병 %d명 회복, %d명 부활"), Total, Revived)
-			: FString::Printf(TEXT("야영지에서 쉬었습니다 — 용병 %d명 회복"), Total));
+			              ? FString::Printf(TEXT("야영지에서 쉬었습니다 — 용병 %d명 회복, %d명 부활"), Total, Revived)
+			              : FString::Printf(TEXT("야영지에서 쉬었습니다 — 용병 %d명 회복"), Total));
 	}
-	
+
 	OnRosterChanged.Broadcast();
 }
 
@@ -149,8 +190,8 @@ void UFMGameInstance::LogRoster(const TCHAR* Context) const
 	for (const Mercenary& M : Meta.roster)
 	{
 		const FString HpText = M.alive
-			? FString::Printf(TEXT("%.0f/%.0f 공%.0f"), M.hp, M.TotalMaxHp(), M.TotalAttack())
-			: FString(TEXT("사망"));
+			                       ? FString::Printf(TEXT("%.0f/%.0f 공%.0f"), M.hp, M.TotalMaxHp(), M.TotalAttack())
+			                       : FString(TEXT("사망"));
 		Line += FString::Printf(TEXT(" [#%u %s %s]"), M.id, FMClassLabel(M.unitClass), *HpText);
 	}
 	UE_LOG(LogTemp, Warning, TEXT("[FM] 로스터(%s):%s"), Context, *Line);

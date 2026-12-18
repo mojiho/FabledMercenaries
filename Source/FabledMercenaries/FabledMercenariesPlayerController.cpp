@@ -25,6 +25,7 @@
 #include "FMNpc.h"
 #include "FMDamagePopupWidget.h"
 #include "FMSpeechBubbleWidget.h"
+#include "FMBattleResultWidget.h"
 #include "Engine/GameInstance.h"
 #include "Components/Widget.h"
 
@@ -70,8 +71,50 @@ void AFabledMercenariesPlayerController::BeginPlay()
 		SpeechBubbleWidget = CreateWidget<UFMSpeechBubbleWidget>(this, SpeechBubbleClass);
 		if (SpeechBubbleWidget) SpeechBubbleWidget->AddToViewport(7);
 	}
+
+	// 결과 창은 클래스가 지정됐을 때만 구독한다 — 구독자가 없으면 SimManager가 알아서 자동 복귀한다
+	if (BattleResultClass)
+	{
+		if (AFMSimManager* Mgr = Cast<AFMSimManager>(
+			UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass())))
+			Mgr->OnBattleResult.AddUniqueDynamic(this, &AFabledMercenariesPlayerController::HandleBattleResult);
+	}
+}
+void AFabledMercenariesPlayerController::HandleBattleResult(const FFMBattleResult& Result)
+{
+	// 조준하던 중에 전투가 끝났을 수 있다
+	bMoveMode = false;
+	bSkillMode = false;
+	bAiming = false;
+	PendingWaypoints.Empty();
+
+	if (!BattleResultWidget)
+	{
+		BattleResultWidget = CreateWidget<UFMBattleResultWidget>(this, BattleResultClass);
+		if (BattleResultWidget)
+			BattleResultWidget->OnConfirmed.AddUniqueDynamic(
+				this, &AFabledMercenariesPlayerController::HandleResultConfirmed);
+	}
+	if (!BattleResultWidget)
+	{
+		HandleResultConfirmed(); // 창을 못 띄웠다 — 기다리지 말고 바로 돌아간다
+		return;
+	}
+
+	BattleResultWidget->ShowResult(Result);
+	BattleResultWidget->AddToViewport(20); // 채팅(10)보다 위
+	SetModalUI(BattleResultWidget);        // 화면에 붙인 뒤에 불러야 한다
 }
 
+void AFabledMercenariesPlayerController::HandleResultConfirmed()
+{
+	if (BattleResultWidget) BattleResultWidget->RemoveFromParent();
+	ClearModalUI();
+
+	if (AFMSimManager* Mgr = Cast<AFMSimManager>(
+		UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass())))
+		Mgr->ConfirmBattleResult();
+}
 bool AFabledMercenariesPlayerController::IsChatTyping() const
 {
 	const UGameInstance* GI = GetGameInstance();
@@ -160,7 +203,9 @@ void AFabledMercenariesPlayerController::SetupInputComponent()
 	                        &AFabledMercenariesPlayerController::OnRightClickPressed);
 	InputComponent->BindKey(EKeys::RightMouseButton, IE_Released, this,
 	                        &AFabledMercenariesPlayerController::OnRightClickReleased);
-
+	InputComponent->BindKey(EKeys::MiddleMouseButton, IE_Pressed, this,
+							&AFabledMercenariesPlayerController::OnPanPressed);
+	
 	// 채팅 — Enhanced Input 액션을 따로 만들지 않고 키를 직접 묶는다(마우스와 같은 방식).
 	// 숫자패드 Enter는 따로 없다 — 언리얼이 둘 다 EKeys::Enter로 넘긴다.
 	//
@@ -524,6 +569,44 @@ void AFabledMercenariesPlayerController::OnRightClickReleased()
 	OnRightClickCommand();
 }
 
+void AFabledMercenariesPlayerController::OnPanPressed()
+{
+	float X = 0.f, Y = 0.f;
+	if (!GetMousePosition(X, Y)) return;
+	PanLastMouse = FVector2D(X, Y);
+	bPanning = true;
+}
+
+void AFabledMercenariesPlayerController::UpdateCameraPan()
+{
+	if (!bPanning) return;
+
+	// 전투에서만 쓴다 — 전투 밖에선 카메라가 아바타를 따라간다. 끄는 도중 전투가 끝나도 여기서 멈춘다
+	const AFMSimManager* Mgr = Cast<AFMSimManager>(
+		UGameplayStatics::GetActorOfClass(GetWorld(), AFMSimManager::StaticClass()));
+
+	// 창 밖에서 떼면 Released를 놓칠 수 있어 키 상태를 직접 본다
+	if (!Mgr || !Mgr->IsInCombat() || !IsInputKeyDown(EKeys::MiddleMouseButton))
+	{
+		bPanning = false;
+		return;
+	}
+
+	float X = 0.f, Y = 0.f;
+	if (!GetMousePosition(X, Y)) return;
+
+	const FVector2D Mouse(X, Y);
+	const FVector2D Delta = Mouse - PanLastMouse;
+	PanLastMouse = Mouse;
+	if (Delta.IsNearlyZero()) return; // 누르기만 하고 안 끌었으면 추적을 끊지 않는다
+
+	if (AFM_CameraPawn* Cam = Cast<AFM_CameraPawn>(GetPawn()))
+	{
+		Cam->DragPanCamera(Delta);
+		bCamFollowBroken = true; // 선택 유닛에 다시 끌려가지 않게
+	}
+}
+
 void AFabledMercenariesPlayerController::OnRightClickCommand()
 {
 	AFMSimManager* Mgr = Cast<AFMSimManager>(
@@ -571,7 +654,9 @@ void AFabledMercenariesPlayerController::EnterMoveMode()
 void AFabledMercenariesPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
-
+	
+	UpdateCameraPan(); // 아래 카메라 추적보다 먼저 — 끌었으면 이번 프레임부터 추적을 끊는다
+	
 	// 월드맵 드레그 모드 : 누르고 있는동안 커서 지점으로 목적지를 갱신한다.
 	if (bWorldDragMove)
 	{
@@ -615,7 +700,7 @@ void AFabledMercenariesPlayerController::PlayerTick(float DeltaTime)
 				&& (SelMgr->bIsWorldMap || !SelMgr->IsInCombat());
 			if (!bCanJump || SelMgr->JumpAvatar()) JumpBufferLeft = 0.f;
 		}
-
+		
 		FVector SelPos = FVector::ZeroVector;
 
 		// 새 유닛을 고르면 다시 따라간다. HasSelectedUnit()이 아니라 원본 id로 봐야 한다 —

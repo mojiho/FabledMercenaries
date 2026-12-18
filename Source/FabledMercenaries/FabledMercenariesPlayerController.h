@@ -6,6 +6,7 @@
 //#include "Templates/SubclassOf.h"
 #include "GameFramework/PlayerController.h"
 #include "InputActionValue.h"
+#include "FMGameInstance.h"
 #include "FabledMercenariesPlayerController.generated.h"
 
 class UNiagaraSystem;
@@ -151,7 +152,20 @@ protected:
 
 	UPROPERTY(BlueprintReadOnly, Category = "UI")
 	TObjectPtr<class UFMSpeechBubbleWidget> SpeechBubbleWidget;
+	
+	/** 전투 결과 창 (WBP_BattleResult). 비우면 창 없이 잠깐 뒤 자동으로 월드맵에 돌아간다 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "UI")
+	TSubclassOf<class UFMBattleResultWidget> BattleResultClass;
 
+	UPROPERTY(BlueprintReadOnly, Category = "UI")
+	TObjectPtr<class UFMBattleResultWidget> BattleResultWidget;
+
+	UFUNCTION()
+	void HandleBattleResult(const FFMBattleResult& Result);
+
+	UFUNCTION()
+	void HandleResultConfirmed();
+	
 public:
 
 	/** Constructor */
@@ -232,6 +246,10 @@ protected:
 	void OnRightClickPressed();
 	void OnRightClickReleased();
 
+	/** 휠 클릭 드래그 시점 이동 (전투 중에만) */
+	void OnPanPressed();
+	void UpdateCameraPan();
+	
 	virtual void PlayerTick(float DeltaTime) override;
 
 	/** 두 점 사이를 지형 높이를 따라 조각내어 그림 */
@@ -262,9 +280,12 @@ protected:
 
 	/** 카메라가 따라가는 선택 유닛. 바뀌면 추적을 다시 켠다 */
 	uint64 CamFollowUnitId = 0;
+	
 	/** 플레이어가 직접 시점을 옮겨 이번 선택의 추적을 끊었다 */
 	bool bCamFollowBroken = false;
 	
+	bool      bPanning     = false;                 // 휠 클릭 드래그로 시점 이동 중
+	FVector2D PanLastMouse = FVector2D::ZeroVector; // 지난 프레임의 커서 위치 (픽셀)
 	/** 떠 있는 모달 UI. 약참조 — 위젯이 사라지면 자동으로 '모달 없음'이 된다 */
 	TWeakObjectPtr<class UWidget> ModalWidget;
 };
